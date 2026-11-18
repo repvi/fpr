@@ -378,7 +378,7 @@ esp_err_t fpr_clear_peers(fpr_node_t *node)
     hashmap_clear(&node->routes_map);
     _peers_unlock(node);
 
-    ESP_LOGI(TAG, "Cleared %zu peers", peer_count);
+    ESP_LOGI(TAG, "Cleared %u peers", peer_count);
     return ESP_OK;
 }
 

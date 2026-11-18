@@ -500,7 +500,7 @@ esp_err_t fpr_client_scan(fpr_node_t *node, uint32_t duration_ms, size_t *discov
     _peers_unlock(node);
     size_t discovered = final_count > initial_count ? final_count - initial_count : 0;
     
-    ESP_LOGI(TAG, "Scan complete - discovered %zu new hosts", discovered);
+    ESP_LOGI(TAG, "Scan complete - discovered %u new hosts", discovered);
     *discovered_out = discovered;
     return ESP_OK;
 }
@@ -530,7 +530,7 @@ void _client_reconnect_step(fpr_node_t *node, uint32_t now_ms)
                 int64_t age_us = esp_timer_get_time() - host_peer->last_seen;
                 uint32_t timeout_ms = _power_interval(node, FPR_RECONNECT_TIMEOUT_MS);
                 if ((uint64_t)FPR_US_TO_MS(age_us) > timeout_ms) {
-                    ESP_LOGW(TAG, "Host timed out (age %llu ms) - marking disconnected for reconnect", (unsigned long long)FPR_US_TO_MS(age_us));
+                    ESP_LOGW(TAG, "Host timed out (age %lu ms) - marking disconnected for reconnect", (unsigned long)FPR_US_TO_MS(age_us));
                                     _reset_peer_connection(host_peer, FPR_PEER_STATE_DISCOVERED);
                 }
             } else if (host_peer && host_peer->state != FPR_PEER_STATE_CONNECTED &&

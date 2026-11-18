@@ -5,7 +5,7 @@
  * @brief FPR radio transport port
  *
  * FPR core talks to the radio only through this interface. The default
- * backend is ESP-NOW (`fpr_transport_espnow()`); SIL/tests inject an
+ * backend is ESP-NOW (`fpr_transport_espnow()`); tests inject an
  * in-memory transport instead — no linker interposition needed.
  *
  * Threading contract: `rx`/`tx_done` are invoked from the transport's

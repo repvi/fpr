@@ -78,8 +78,8 @@ static void _route_peer_stale_cb(void *key, void *value, void *user_data)
         int64_t age = esp_timer_get_time() - peer->last_seen;
         uint64_t age_ms = (uint64_t)FPR_US_TO_MS(age);
         if (age_ms > ctx->stale_timeout_ms) {
-            ESP_LOGI(TAG, "Removing stale route to " MACSTR " (age: %llu ms)",
-                     MAC2STR(mac), (unsigned long long)age_ms);
+            ESP_LOGI(TAG, "Removing stale route to " MACSTR " (age: %lu ms)",
+                     MAC2STR(mac), (unsigned long)age_ms);
             _peer_remove(ctx->node, mac);
             ctx->removed_count++;
         }
@@ -96,8 +96,8 @@ static void _route_stale_cb(void *key, void *value, void *user_data)
         int64_t age = esp_timer_get_time() - route->last_seen;
         uint64_t age_ms = (uint64_t)FPR_US_TO_MS(age);
         if (age_ms > ctx->stale_timeout_ms) {
-            ESP_LOGI(TAG, "Removing stale extender route to " MACSTR " (age: %llu ms)",
-                     MAC2STR(mac), (unsigned long long)age_ms);
+            ESP_LOGI(TAG, "Removing stale extender route to " MACSTR " (age: %lu ms)",
+                     MAC2STR(mac), (unsigned long)age_ms);
             hashmap_remove(&ctx->node->routes_map, mac);
             heap_caps_free(route);
             ctx->removed_count++;
@@ -121,7 +121,7 @@ esp_err_t fpr_prune_stale(fpr_node_t *node, uint32_t timeout_ms, size_t *removed
     _peers_unlock(node);
 
     if (ctx.removed_count > 0) {
-        ESP_LOGI(TAG, "Cleaned up %zu stale routes", ctx.removed_count);
+        ESP_LOGI(TAG, "Cleaned up %u stale routes", ctx.removed_count);
     }
     *removed_out = ctx.removed_count;
     return ESP_OK;
@@ -132,7 +132,7 @@ esp_err_t fpr_print_peers(fpr_node_t *node)
     FPR_REQUIRE_NODE(node);
     _peers_lock(node);
     size_t peer_count = hashmap_size(&node->peers_map);
-    ESP_LOGI(TAG, "========== ROUTE TABLE (%zu peers) ==========", peer_count);
+    ESP_LOGI(TAG, "========== ROUTE TABLE (%u peers) ==========", peer_count);
 
     if (peer_count == 0) {
         _peers_unlock(node);
@@ -159,13 +159,13 @@ esp_err_t fpr_print_peers(fpr_node_t *node)
             case FPR_PEER_STATE_BLOCKED: state_str = "BLOCKED"; break;
         }
         
-        ESP_LOGI(TAG, "  %s (" MACSTR ") | Hops: %d | RSSI: %d dBm | Age: %llu ms | Pkts: %lu | %s",
+        ESP_LOGI(TAG, "  %s (" MACSTR ") | Hops: %d | RSSI: %d dBm | Age: %lu ms | Pkts: %lu | %s",
                  peers[i].name,
                  MAC2STR(peers[i].mac),
                  peers[i].hop_count,
                  peers[i].rssi,
-                 peers[i].last_seen_ms,
-                 peers[i].packets_received,
+                 (unsigned long)peers[i].last_seen_ms,
+                 (unsigned long)peers[i].packets_received,
                  state_str);
     }
     

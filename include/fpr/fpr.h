@@ -5,7 +5,7 @@
  * FPR is a lightweight, secure mesh networking library for ESP32 devices
  * that enables WiFi-like connectivity without requiring traditional WiFi
  * infrastructure. The radio sits behind the injected fpr_transport_t
- * port (ESP-NOW on ESP32, a virtual radio under SIL, an in-memory fake
+ * port (ESP-NOW, or an in-memory fake
  * in host tests).
  *
  * Features:

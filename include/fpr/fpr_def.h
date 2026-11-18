@@ -180,7 +180,7 @@ typedef struct {
     uint8_t channel;            // WiFi channel (1-14, 0 = auto/current)
     fpr_power_mode_t power_mode; // Power management mode
     fpr_queue_mode_t queue_mode; // Default queue mode for peers
-    /* Radio backend; NULL selects fpr_transport_espnow(). Tests/SIL
+    /* Radio backend; NULL selects fpr_transport_espnow(). Tests
      * inject an in-memory transport — the core never touches esp_now
      * directly. */
     const fpr_transport_t *transport;

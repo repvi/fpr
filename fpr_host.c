@@ -62,7 +62,7 @@ static bool _host_allow_connect(fpr_node_t *node, const fpr_rx_frame_t *frame, c
         size_t connected_count = 0;
         (void)fpr_host_connected_count(node, &connected_count);
         if (connected_count >= node->host_config.max_peers && (!existing || existing->state != FPR_PEER_STATE_CONNECTED)) {
-            ESP_LOGW(TAG, "Max peers limit reached (%zu/%d) - rejecting %s", 
+            ESP_LOGW(TAG, "Max peers limit reached (%u/%d) - rejecting %s", 
                      connected_count, node->host_config.max_peers, info->name);
             return false;
         }
@@ -446,7 +446,7 @@ static void _host_keepalive_cb(void *key, void *value, void *user_data)
         int64_t age_us = esp_timer_get_time() - peer->last_seen;
         uint64_t age_ms = (uint64_t)FPR_US_TO_MS(age_us);
         if (age_ms > _power_interval(node, FPR_RECONNECT_TIMEOUT_MS)) {
-            ESP_LOGW(TAG, "Client " MACSTR " timed out (age %llu ms) - disconnecting", MAC2STR(peer->mac), age_ms);
+            ESP_LOGW(TAG, "Client " MACSTR " timed out (age %lu ms) - disconnecting", MAC2STR(peer->mac), (unsigned long)age_ms);
             _reset_peer_connection(peer, FPR_PEER_STATE_DISCOVERED);
             return;
         }

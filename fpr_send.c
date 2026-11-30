@@ -97,10 +97,12 @@ esp_err_t fpr_send_opts(fpr_node_t *node, const uint8_t *peer_address, const voi
         data_remaining -= chunk_size;
         is_first_packet = false;
         
-        // Small delay between fragments to prevent overwhelming the receiver
-        // Only needed for multi-packet transfers
+        // Small delay between fragments to prevent overwhelming the receiver.
+        // Only needed for multi-packet transfers. Use one full tick: at
+        // CONFIG_FREERTOS_HZ=100 pdMS_TO_TICKS(2) rounds to zero and
+        // degenerates into a busy yield instead of pacing the fragments.
         if (!single_packet && data_remaining > 0) {
-            vTaskDelay(pdMS_TO_TICKS(2));
+            vTaskDelay(1);
         }
     }
     return last_result;

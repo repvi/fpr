@@ -86,7 +86,9 @@ static void _fpr_task_stop(fpr_node_t *node, TaskHandle_t *handle, volatile bool
     TickType_t deadline = xTaskGetTickCount() + _task_stop_grace(node);
     while (*handle == target &&
            (int32_t)(xTaskGetTickCount() - deadline) < 0) {
-        vTaskDelay(pdMS_TO_TICKS(5));
+        /* One real tick, not pdMS_TO_TICKS(5): at a 100 Hz tick that
+         * conversion rounds to zero and the join window busy-yields. */
+        vTaskDelay(1);
     }
     if (*handle == target) {
         ESP_LOGW(TAG, "FPR task did not exit within grace — deleting");

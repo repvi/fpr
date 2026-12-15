@@ -130,6 +130,41 @@ void _peer_store_data(fpr_node_t *node, const fpr_rx_frame_t *frame, const fpr_p
     if (store && store->state == FPR_PEER_STATE_CONNECTED) {
         _peer_touch(store, frame);
         
+        bool is_control_packet = (data->id == FPR_PACKET_ID_CONTROL);
+
+        /* AEAD open: once the handshake completed, every unicast data
+         * frame from this peer must arrive sealed — a plaintext-looking
+         * frame fails the tag verification and never reaches the
+         * application. Two exemptions, both by design:
+         * - control packets: the handshake itself is control traffic
+         *   (it bootstrap the keys!), and control frames are never
+         *   sealed — they are consumed by the rx handlers below.
+         * - broadcast frames: sealing is pairwise (there is no group
+         *   key), so senders never seal them; broadcast data stays
+         *   plaintext, exactly as documented in fpr_security.h.
+         * The decrypted copy replaces `data` for the rest of the store
+         * path (reassembly and queueing operate on plaintext).
+         * ORDERING IS SECURITY-CRITICAL: authentication must precede
+         * the sequence-watermark update below — otherwise one forged
+         * frame with a high sequence number poisons the watermark and
+         * locks out the legitimate peer without ever passing the tag
+         * check. */
+        fpr_package_t opened;
+        if (!is_control_packet && store->security.keys_active &&
+            !is_broadcast_address(frame->dst_mac)) {
+            opened = *data;
+            if (fpr_security_open_frame(&store->security, &opened) != ESP_OK) {
+                node->stats.packets_dropped++;
+                #if (FPR_DEBUG == 1)
+                ESP_LOGW(TAG, "AEAD open failed from " MACSTR " — forged/replayed frame dropped",
+                         MAC2STR(peer_address));
+                #endif
+                _peers_unlock(node);
+                return;
+            }
+            data = &opened;
+        }
+
         // Replay protection: wrap-aware sequence check.
         // - seq 0 is always allowed (legacy/handshake packets)
         // - a "newer" sequence (within half the space, so a forged
@@ -163,31 +198,12 @@ void _peer_store_data(fpr_node_t *node, const fpr_rx_frame_t *frame, const fpr_p
 
         // Control/handshake packets (id == -1) are consumed by the receive
         // handlers themselves and must never reach the application queue
-        // or the data callback.
-        bool is_control_packet = (data->id == FPR_PACKET_ID_CONTROL);
+        // or the data callback — though they still count as received
+        // traffic above. Their sequence number is always 0 on the wire,
+        // so the watermark check above never gates them.
         if (is_control_packet) {
             _peers_unlock(node);
             return;
-        }
-
-        /* AEAD open: once the handshake completed, every data frame from
-         * this peer must arrive sealed — a plaintext-looking frame fails
-         * the tag verification and never reaches the application. The
-         * decrypted copy replaces `data` for the rest of the store path
-         * (reassembly and queueing operate on plaintext). */
-        fpr_package_t opened;
-        if (store->security.keys_active) {
-            opened = *data;
-            if (fpr_security_open_frame(&store->security, &opened) != ESP_OK) {
-                node->stats.packets_dropped++;
-                #if (FPR_DEBUG == 1)
-                ESP_LOGW(TAG, "AEAD open failed from " MACSTR " — forged/replayed frame dropped",
-                         MAC2STR(peer_address));
-                #endif
-                _peers_unlock(node);
-                return;
-            }
-            data = &opened;
         }
 
         // Determine if this is a complete packet

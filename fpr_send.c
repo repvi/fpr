@@ -30,23 +30,39 @@ esp_err_t fpr_send_opts(fpr_node_t *node, const uint8_t *peer_address, const voi
     
     const size_t PROTOCOL_SIZE = sizeof(((fpr_package_t *)0)->payload);
     size_t data_remaining = size;
-    bool single_packet = ((size_t)size <= PROTOCOL_SIZE);
     bool is_first_packet = true;
     const uint8_t *data_ptr = data;
     esp_err_t last_result = ESP_OK;
-    
+
+    /* AEAD sealing applies to unicast application data for a peer whose
+     * handshake completed. Control packets (handshake/discovery) are
+     * pre-key by nature and stay plaintext; broadcast has no per-peer
+     * key and stays plaintext (documented). Sealed frames carry
+     * nonce+tag inside the payload union, so fragments shrink by the
+     * AEAD overhead. */
+    const bool sealable = options->package_id != FPR_PACKET_ID_CONTROL &&
+                          peer_address != NULL &&
+                          !is_broadcast_address(peer_address);
+    bool seal = false;
+    _peers_lock(node);
+    if (sealable) {
+        FPR_PEER_TYPE *peer = _peer_from_map(node, peer_address);
+        seal = (peer != NULL && peer->security.keys_active);
+    }
+    const size_t chunk_cap = seal ? PROTOCOL_SIZE - FPR_AEAD_OVERHEAD : PROTOCOL_SIZE;
+    bool single_packet = ((size_t)size <= chunk_cap);
+
     /* Sequence numbers are shared across senders — the app task, the
      * rx path's handshake replies, and reconnect tasks all bump this.
      * Take the (recursive) lock so cross-context sends can't mint
      * duplicates that a receiver's replay check would drop. */
-    _peers_lock(node);
     uint32_t seq_num = ++node->tx_sequence_num;
     _peers_unlock(node);
-    
+
     while (data_remaining > 0) {
         fpr_package_t package = {0};
-        size_t chunk_size = (data_remaining <= PROTOCOL_SIZE) ? data_remaining : PROTOCOL_SIZE;
-        bool is_last_packet = (data_remaining <= PROTOCOL_SIZE);
+        size_t chunk_size = (data_remaining <= chunk_cap) ? data_remaining : chunk_cap;
+        bool is_last_packet = (data_remaining <= chunk_cap);
         
         // Determine packet type
         if (single_packet) {
@@ -74,7 +90,23 @@ esp_err_t fpr_send_opts(fpr_node_t *node, const uint8_t *peer_address, const voi
         package.hop_count = 0;
         package.max_hops = options->max_hops > 0 ? options->max_hops : FPR_DEFAULT_MAX_HOPS;
         package.version = FPR_PROTOCOL_VERSION;  // Set protocol version
-        
+
+        if (seal) {
+            /* Encrypt+authenticate the payload in place. The peer store
+             * is re-looked-up per fragment under the lock: removal
+             * mid-send fails the send rather than using a stale key. */
+            _peers_lock(node);
+            FPR_PEER_TYPE *peer = _peer_from_map(node, peer_address);
+            esp_err_t seal_err = (peer != NULL && peer->security.keys_active)
+                ? fpr_security_seal_frame(&peer->security, &package)
+                : ESP_ERR_INVALID_STATE;
+            _peers_unlock(node);
+            if (seal_err != ESP_OK) {
+                ESP_LOGW(TAG, "frame sealing failed: %s", esp_err_to_name(seal_err));
+                return seal_err;
+            }
+        }
+
         uint8_t send_buf[sizeof(package)];
         size_t send_len = fpr_codec_encode(&package, send_buf, sizeof(send_buf));
         const fpr_transport_t *t = _transport(node);
@@ -155,26 +187,27 @@ esp_err_t fpr_broadcast(fpr_node_t *node, const void *data, size_t size, fpr_pac
     return _fpr_send_helper(node, broadcast_mac, data, size, package_id);
 }
 
-// Create connection info with optional security keys
-// used by the handshake code (declared in internal/helpers.h)
-fpr_hello_t _connect_info(fpr_node_t *node, const uint8_t *pwk, const uint8_t *lwk)
+/* Create connection info with optional handshake material (v2).
+ * `pub` is the sender's ephemeral ECDH public key, `confirm` the
+ * key-confirmation hash — presence is the pointer, NULL omits. Neither
+ * is key material: both are safe on the wire by design. */
+fpr_hello_t _connect_info(fpr_node_t *node, const uint8_t *pub, const uint8_t *confirm)
 {
     fpr_hello_t info = {0}; // Zero-initialize
     _safe_string_copy(info.name, node->name, sizeof(info.name));
     memcpy(info.peer_info.peer_addr, node->mac, 6);
     fpr_set_peer_info(&info.peer_info); // Initialize peer_info properly
     info.visibility = node->visibility;
-    
-    /* Key presence is the pointer: callers pass NULL to omit. */
-    info.has_pwk = (pwk != NULL);
-    if (pwk) {
-        memcpy(info.pwk, pwk, FPR_KEY_SIZE);
+
+    info.has_pub = (pub != NULL);
+    if (pub) {
+        memcpy(info.pub, pub, FPR_PUBKEY_SIZE);
     }
-    info.has_lwk = (lwk != NULL);
-    if (lwk) {
-        memcpy(info.lwk, lwk, FPR_KEY_SIZE);
+    info.has_confirm = (confirm != NULL);
+    if (confirm) {
+        memcpy(info.confirm, confirm, FPR_CONFIRM_SIZE);
     }
-    
+
     return info;
 }
 

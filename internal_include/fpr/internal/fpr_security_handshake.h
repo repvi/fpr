@@ -2,15 +2,16 @@
 
 /**
  * @file fpr_security_handshake.h
- * @brief FPR Security Handshake Helper Functions (WiFi-style)
- * 
- * Implements WiFi WPA2-style 4-way handshake:
- * 1. Host sends PWK (like PMK in WiFi)
- * 2. Client generates LWK and sends PWK+LWK back
- * 3. Host verifies, stores client's LWK, sends acknowledgment
- * 4. Client verifies acknowledgment, both are connected
- * 
- * This ensures mutual authentication and both parties contribute randomness.
+ * @brief FPR v2 Security Handshake — ephemeral ECDH + key confirmation
+ *
+ * Three flights:
+ * 1. Host sends its ephemeral compressed public key (msg1: pub).
+ * 2. Client generates its own keypair, derives session keys, replies
+ *    with its public key + key confirmation (msg2: pub+confirm).
+ * 3. Host verifies the client confirmation and replies with its own
+ *    (msg3: confirm). Both sides activate AES-GCM session protection.
+ *
+ * No key material crosses the wire in any flight.
  */
 
 #include "fpr/internal/private_defs.h"
@@ -23,42 +24,26 @@ extern "C" {
 #endif
 
 /**
- * @brief Host: Send PWK to client (Step 1)
- * @param peer_mac Client MAC address
- * @param peer Client peer structure
- * @param host_pwk Host's PWK to send
- * @return ESP_OK on success, error code otherwise
+ * @brief Host: send ephemeral public key to client (flight 1)
  */
-esp_err_t fpr_sec_host_send_pwk(fpr_node_t *node, const uint8_t *peer_mac, FPR_PEER_TYPE *peer, const uint8_t *host_pwk);
+esp_err_t fpr_sec_host_send_pub(fpr_node_t *node, const uint8_t *peer_mac, FPR_PEER_TYPE *peer);
 
 /**
- * @brief Host: Verify client's PWK+LWK and send acknowledgment (Step 3)
- * Verifies PWK, stores client's LWK, sends ack, marks connected
- * @param peer_mac Client MAC address
- * @param peer Client peer structure
- * @param info Connection info from client (contains PWK + client's LWK)
- * @param host_pwk Host's PWK for verification
- * @return ESP_OK on success, error code otherwise
+ * @brief Host: process client pub+confirm, verify confirmation, send
+ * host confirmation (flight 3). Marks the peer connected and activates
+ * AEAD keys on success.
  */
-esp_err_t fpr_sec_host_verify_and_ack(fpr_node_t *node, const uint8_t *peer_mac, FPR_PEER_TYPE *peer, const fpr_hello_t *info, const uint8_t *host_pwk);
+esp_err_t fpr_sec_host_verify_and_ack(fpr_node_t *node, const uint8_t *peer_mac, FPR_PEER_TYPE *peer, const fpr_hello_t *info);
 
 /**
- * @brief Client: Handle PWK received from host (Step 2)
- * Stores PWK, generates own LWK, sends PWK+LWK back to host
- * @param peer_mac Host MAC address
- * @param peer Host peer structure
- * @param info Connection info from host (contains PWK)
- * @return ESP_OK on success, error code otherwise
+ * @brief Client: handle host public key (flight 1) — generate keypair,
+ * derive session keys, reply pub+confirm (flight 2).
  */
-esp_err_t fpr_sec_client_handle_pwk(fpr_node_t *node, const uint8_t *peer_mac, FPR_PEER_TYPE *peer, const fpr_hello_t *info);
+esp_err_t fpr_sec_client_handle_pub(fpr_node_t *node, const uint8_t *peer_mac, FPR_PEER_TYPE *peer, const fpr_hello_t *info);
 
 /**
- * @brief Client: Verify acknowledgment from host (Step 4)
- * Verifies host echoed back PWK+LWK correctly, marks connected
- * @param peer_mac Host MAC address
- * @param peer Host peer structure
- * @param info Connection info from host (acknowledgment with PWK+LWK)
- * @return ESP_OK on success, error code otherwise
+ * @brief Client: verify host confirmation (flight 3) — marks connected
+ * and activates AEAD keys.
  */
 esp_err_t fpr_sec_client_verify_ack(fpr_node_t *node, FPR_PEER_TYPE *peer, const fpr_hello_t *info);
 

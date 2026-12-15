@@ -33,6 +33,7 @@
 
 #include "fpr/fpr.h"
 #include "fpr/internal/helpers.h"
+#include "fpr/internal/fpr_crypto.h"
 #include "fpr/internal/fsm.h"
 #include "fpr/internal/rx.h"
 #include "fpr/fpr_config.h"
@@ -175,7 +176,7 @@ esp_err_t fpr_init_at(fpr_node_t *node, const char *name, const fpr_init_config_
     node->client_config.discovery_cb = NULL;
 
     // Initialize security
-    node->host_pwk_valid = false;
+    node->host_keypair_valid = false;
     
     // Initialize sequence number counter
     node->tx_sequence_num = 0;
@@ -541,13 +542,13 @@ esp_err_t fpr_set_mode(fpr_node_t *node, fpr_mode_type_t mode)
                         ESP_ERR_INVALID_ARG, TAG, "Invalid mode %d", (int)mode);
     node->current_mode = mode;
     /* Per-mode setup is table-driven: broadcast-peer name (NULL =
-     * none), the RX handler to install, and whether a host PWK is
-     * generated. The mode itself is applied even when a step fails;
-     * the first failure is reported to the caller. */
+     * none), the RX handler to install, and whether a host ECDH
+     * keypair is generated. The mode itself is applied even when a
+     * step fails; the first failure is reported to the caller. */
     static const struct {
         const char *bcast_name;
         void (*rx)(fpr_node_t *, const fpr_rx_frame_t *, const uint8_t *, int);
-        bool needs_pwk;
+        bool needs_keypair;
     } mode_ops[] = {
         [FPR_MODE_DEFAULT]   = { NULL,       NULL,         false },
         [FPR_MODE_CLIENT]    = { "client",   _rx_client,   false },
@@ -564,19 +565,21 @@ esp_err_t fpr_set_mode(fpr_node_t *node, fpr_mode_type_t mode)
                      bname, esp_err_to_name(first_err));
         }
     }
-    if (mode_ops[mode].needs_pwk) {
-        /* Generate host PWK for secure connections — under the lock so
-         * rx callbacks never observe a valid flag ahead of the key bytes */
+    if (mode_ops[mode].needs_keypair) {
+        /* Generate the host ephemeral ECDH keypair for the v2 handshake
+         * — under the lock so rx callbacks never observe a valid flag
+         * ahead of the key bytes. A fresh keypair per host-mode entry
+         * keeps sessions cryptographically independent. */
         _peers_lock(node);
-        esp_err_t pwk_err = fpr_security_generate_pwk(node->host_pwk);
-        if (pwk_err == ESP_OK) {
-            node->host_pwk_valid = true;
-            ESP_LOGI(TAG, "Host mode set with generated PWK");
+        esp_err_t kp_err = fpr_crypto_keypair(node->host_priv, node->host_pub);
+        if (kp_err == ESP_OK) {
+            node->host_keypair_valid = true;
+            ESP_LOGI(TAG, "Host mode set with ephemeral ECDH keypair");
         } else {
-            ESP_LOGE(TAG, "Failed to generate PWK for host mode: %s",
-                     esp_err_to_name(pwk_err));
+            ESP_LOGE(TAG, "Failed to generate ECDH keypair for host mode: %s",
+                     esp_err_to_name(kp_err));
             if (first_err == ESP_OK) {
-                first_err = pwk_err;
+                first_err = kp_err;
             }
         }
         _peers_unlock(node);

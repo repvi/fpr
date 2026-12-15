@@ -58,36 +58,47 @@ REQUEST→PENDING then ESTABLISH→CONNECTED.
 
 ## Security handshake (`fpr_sec_transition`)
 
-States: `NONE`, `PWK_SENT`, `PWK_RECEIVED`, `LWK_SENT`,
-`LWK_RECEIVED`, `ESTABLISHED`.
+Protocol v2 replaces the v1 plaintext key transport with ephemeral
+ECDH: the states track public-key exchange and key confirmation, and
+no key material ever crosses the wire. See `include/fpr/fpr_security.h`
+for the full key schedule and wire flow.
 
-| State \ Event | SEND_PWK | RECV_PWK | SEND_LWK | ESTABLISH | FAIL | REVERT |
+States: `NONE`, `PUB_SENT`, `PUB_RECEIVED`, `CONFIRM_SENT`,
+`CONFIRM_RECEIVED`, `ESTABLISHED`.
+
+| State \ Event | SEND_PUB | RECV_PUB | SEND_CONFIRM | ESTABLISH | FAIL | REVERT |
 |---|---|---|---|---|---|---|
-| NONE | PWK_SENT | PWK_RECEIVED | — | ESTABLISHED | — | — |
-| PWK_SENT | — | — | — | ESTABLISHED | NONE | PWK_SENT |
-| PWK_RECEIVED | — | PWK_RECEIVED | LWK_SENT | — | PWK_RECEIVED | — |
-| LWK_SENT | — | — | — | ESTABLISHED | PWK_RECEIVED | — |
-| LWK_RECEIVED | — | — | — | ESTABLISHED | NONE | — |
-| ESTABLISHED | — | — | — | — | NONE | PWK_SENT |
+| NONE | PUB_SENT | PUB_RECEIVED | — | ESTABLISHED | — | — |
+| PUB_SENT | — | — | — | ESTABLISHED | NONE | PUB_SENT |
+| PUB_RECEIVED | — | PUB_RECEIVED | CONFIRM_SENT | — | PUB_RECEIVED | — |
+| CONFIRM_SENT | — | — | — | ESTABLISHED | PUB_RECEIVED | — |
+| CONFIRM_RECEIVED | — | — | — | ESTABLISHED | NONE | — |
+| ESTABLISHED | — | — | — | — | NONE | PUB_SENT |
 
 - `ESTABLISH` from NONE covers the no-security direct-connect path.
+- PUB_SENT→ESTABLISH covers the host verifying the client's msg2
+  (pub+confirm) and completing the handshake in one step.
 - `FAIL` reverts to the pre-send stage (send error); `REVERT` re-arms
-  the PWK wait after a failed client reply — including the
+  the pub wait after a failed client reply — including the
   verify-and-ack send-failure path that had already reached
-  ESTABLISHED (ESTABLISHED→PWK_SENT), which is what un-wedges a host
+  ESTABLISHED (ESTABLISHED→PUB_SENT), which is what un-wedges a host
   whose ack frame was lost.
-- RECV_PWK self-loops at PWK_RECEIVED: a duplicate PWK re-heard while
-  waiting to send the LWK is benign and must not regress the handshake.
+- RECV_PUB self-loops at PUB_RECEIVED: a duplicate host pub re-heard
+  while waiting to send the confirmation is benign and must not
+  regress the handshake.
 - The enum order is the monotonic progression —
   `fpr_sec_at_least(peer, min)` answers "at-or-past stage" queries.
+- ESTABLISHED means the AEAD session keys are active: every unicast
+  data frame is sealed with AES-256-GCM (counter nonce, replay window)
+  and control frames stay plaintext.
 
 ## Mode × capability matrix (`s_mode_ops` in fpr.c)
 
-| Mode | Broadcast peer | RX handler | Host PWK |
+| Mode | Broadcast peer | RX handler | Host keypair |
 |---|---|---|---|
 | DEFAULT | — | (unchanged) | — |
 | CLIENT | yes ("client") | `_rx_client` | — |
-| HOST | yes ("host") | `_rx_host` | yes |
+| HOST | yes ("host") | `_rx_host` | yes (ephemeral ECDH) |
 | BROADCAST | — | (unchanged) | — |
 | EXTENDER | yes ("extender") | `_rx_extender` | — |
 

@@ -162,12 +162,32 @@ void _peer_store_data(fpr_node_t *node, const fpr_rx_frame_t *frame, const fpr_p
         store->packets_received++;
 
         // Control/handshake packets (id == -1) are consumed by the receive
-        // handlers themselves; they carry key material and must never reach
-        // the application queue or the data callback.
+        // handlers themselves and must never reach the application queue
+        // or the data callback.
         bool is_control_packet = (data->id == FPR_PACKET_ID_CONTROL);
         if (is_control_packet) {
             _peers_unlock(node);
             return;
+        }
+
+        /* AEAD open: once the handshake completed, every data frame from
+         * this peer must arrive sealed — a plaintext-looking frame fails
+         * the tag verification and never reaches the application. The
+         * decrypted copy replaces `data` for the rest of the store path
+         * (reassembly and queueing operate on plaintext). */
+        fpr_package_t opened;
+        if (store->security.keys_active) {
+            opened = *data;
+            if (fpr_security_open_frame(&store->security, &opened) != ESP_OK) {
+                node->stats.packets_dropped++;
+                #if (FPR_DEBUG == 1)
+                ESP_LOGW(TAG, "AEAD open failed from " MACSTR " — forged/replayed frame dropped",
+                         MAC2STR(peer_address));
+                #endif
+                _peers_unlock(node);
+                return;
+            }
+            data = &opened;
         }
 
         // Determine if this is a complete packet

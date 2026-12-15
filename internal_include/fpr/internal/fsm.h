@@ -61,12 +61,12 @@ esp_err_t fpr_peer_transition(fpr_peer_t *peer, fpr_peer_event_t ev);
 /* ---- Security handshake ---- */
 
 typedef enum {
-    FPR_SEC_EV_SEND_PWK = 0,  /* host sent its PWK                   */
-    FPR_SEC_EV_RECV_PWK,      /* client received + stored the PWK    */
-    FPR_SEC_EV_SEND_LWK,      /* client/host sent its LWK            */
-    FPR_SEC_EV_ESTABLISH,     /* last ACK verified — session up      */
-    FPR_SEC_EV_FAIL,          /* send failed — revert to pre-send    */
-    FPR_SEC_EV_REVERT,        /* verify failed — re-arm PWK wait     */
+    FPR_SEC_EV_SEND_PUB = 0,  /* host sent its ephemeral public key    */
+    FPR_SEC_EV_RECV_PUB,      /* client received + stored the host pub */
+    FPR_SEC_EV_SEND_CONFIRM,  /* client sent pub + key confirmation    */
+    FPR_SEC_EV_ESTABLISH,     /* confirmation verified — session up    */
+    FPR_SEC_EV_FAIL,          /* send failed — revert to pre-send      */
+    FPR_SEC_EV_REVERT,        /* verify failed — re-arm pub wait       */
     FPR_SEC_EV_COUNT
 } fpr_sec_event_t;
 

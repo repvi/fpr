@@ -49,14 +49,10 @@ static bool _host_allow_connect(fpr_node_t *node, const fpr_rx_frame_t *frame, c
         return false;
     }
 
-    // Verify PWK if included (skip verification for initial discovery)
-    if (info->has_pwk && node->host_pwk_valid) {
-        if (!fpr_security_verify_pwk(info->pwk, node->host_pwk)) {
-            ESP_LOGW(TAG, "Invalid PWK from " MACSTR, MAC2STR(frame->src_mac));
-            return false;
-        }
-    }
-    
+    /* No key-carrying verification here: in v2 the client's proof of
+     * key possession is the confirmation hash, verified inside
+     * fpr_sec_host_verify_and_ack where the session keys are derived. */
+
     // Check max peers limit
     if (node->host_config.max_peers > 0) {
         size_t connected_count = 0;
@@ -73,13 +69,13 @@ static bool _host_allow_connect(fpr_node_t *node, const fpr_rx_frame_t *frame, c
 static void _host_rx_auto(fpr_node_t *node, const fpr_rx_frame_t *frame, const fpr_hello_t *info, FPR_PEER_TYPE *existing) 
 {
     // Check if client is requesting reconnection (client restarted and lost keys)
-    if (existing && existing->state == FPR_PEER_STATE_CONNECTED && !info->has_pwk && !info->has_lwk) {
+    if (existing && existing->state == FPR_PEER_STATE_CONNECTED && !info->has_pub && !info->has_confirm) {
         ESP_LOGI(TAG, "Client %s reconnecting (restarted) - reinitiating handshake", existing->name);
         // Client restarted - reinitiate handshake
             _reset_peer_connection(existing, FPR_PEER_STATE_DISCOVERED);
         _peer_touch(existing, frame);
-        // Send PWK to restart handshake
-        fpr_sec_host_send_pwk(node, frame->src_mac, existing, node->host_pwk);
+        // Send public key to restart handshake
+        fpr_sec_host_send_pub(node, frame->src_mac, existing);
         return; // Done - wait for client's response
     }
     
@@ -103,43 +99,43 @@ static void _host_rx_auto(fpr_node_t *node, const fpr_rx_frame_t *frame, const f
     
     if (err == ESP_OK && existing) {
         // Handle security state machine (WiFi-style)
-        if (!info->has_pwk && !info->has_lwk &&
+        if (!info->has_pub && !info->has_confirm &&
             (existing->sec_state == FPR_SEC_STATE_NONE ||
-             existing->sec_state == FPR_SEC_STATE_PWK_SENT)) {
-            /* Step 1: Client sent initial request without PWK. Resend
-             * the PWK while PWK_SENT too — if the first PWK frame was
-             * lost on the air, the client's unkeyed re-hellos are the
-             * only signal it never arrived; without a resend the peer
-             * sits in PWK_SENT forever (keepalive only sweeps CONNECTED
-             * peers). The resend is bounded by the client's own hello
-             * rate. */
-            fpr_sec_host_send_pwk(node, frame->src_mac, existing, node->host_pwk);
-        } else if (info->has_pwk && info->has_lwk) {
-            // Step 3: Client sent PWK + its own LWK
+             existing->sec_state == FPR_SEC_STATE_PUB_SENT)) {
+            /* Step 1: Client sent initial request without handshake
+             * material. Resend the public key while PUB_SENT too — if
+             * the first frame was lost on the air, the client's unkeyed
+             * re-hellos are the only signal it never arrived; without a
+             * resend the peer sits in PUB_SENT forever (keepalive only
+             * sweeps CONNECTED peers). The resend is bounded by the
+             * client's own hello rate. */
+            fpr_sec_host_send_pub(node, frame->src_mac, existing);
+        } else if (info->has_pub && info->has_confirm) {
+            // Step 3: Client sent its public key + key confirmation
             
             // CRITICAL: Handle timing/race conditions gracefully
-            // Expected state is PWK_SENT, but allow processing if:
-            // - State is PWK_SENT (normal case)
-            // - State is NONE but we just restarted (missed our own PWK send)
+            // Expected state is PUB_SENT, but allow processing if:
+            // - State is PUB_SENT (normal case)
+            // - State is NONE but we just restarted (missed our own pub send)
             // Don't process if already ESTABLISHED (avoid duplicate processing)
             
             if (existing->sec_state == FPR_SEC_STATE_ESTABLISHED) {
                 #if (FPR_DEBUG == 1)
                 ESP_LOGD(TAG, "Client %s already established, ignoring duplicate response", existing->name);
                 #endif
-            } else if (existing->sec_state == FPR_SEC_STATE_PWK_SENT || existing->sec_state == FPR_SEC_STATE_NONE) {
-                // Verify PWK, store client's LWK, send acknowledgment, mark connected
-                fpr_sec_host_verify_and_ack(node, frame->src_mac, existing, info, node->host_pwk);
+            } else if (existing->sec_state == FPR_SEC_STATE_PUB_SENT || existing->sec_state == FPR_SEC_STATE_NONE) {
+                // Derive session keys, verify client confirmation, send ack, mark connected
+                fpr_sec_host_verify_and_ack(node, frame->src_mac, existing, info);
             }
             #if (FPR_DEBUG == 1)
             else {
-                ESP_LOGW(TAG, "Ignoring client response - unexpected state (current=%d, has_pwk=%d, has_lwk=%d)", 
-                         existing->sec_state, info->has_pwk, info->has_lwk);
+                ESP_LOGW(TAG, "Ignoring client response - unexpected state (current=%d, has_pub=%d, has_confirm=%d)", 
+                         existing->sec_state, info->has_pub, info->has_confirm);
             }
             #endif
         }
         #if (FPR_DEBUG == 1)
-        else if (!info->has_pwk && existing->sec_state != FPR_SEC_STATE_NONE) {
+        else if (!info->has_pub && existing->sec_state != FPR_SEC_STATE_NONE) {
             ESP_LOGD(TAG, "Ignoring duplicate initial request (state=%d)", existing->sec_state);
         }
         #endif
@@ -179,20 +175,20 @@ esp_err_t fpr_host_approve(fpr_node_t *node, const uint8_t *peer_mac)
 
     ESP_LOGI(TAG, "Peer approved: %s (" MACSTR ")", peer->name, MAC2STR(peer_mac));
 
-    // Initiate security handshake by sending PWK
+    // Initiate security handshake by sending the ephemeral public key
     esp_err_t err;
-    if (node->host_pwk_valid) {
-        // Send PWK to start handshake
+    if (node->host_keypair_valid) {
+        // Send public key to start handshake
         if (peer->state == FPR_PEER_STATE_REJECTED) {
             (void)fpr_peer_transition(peer, FPR_PEER_EV_REQUEST);
         }
-        err = fpr_sec_host_send_pwk(node, peer_mac, peer, node->host_pwk);
+        err = fpr_sec_host_send_pub(node, peer_mac, peer);
         if (err != ESP_OK) {
             _peers_unlock(node);
-            ESP_LOGE(TAG, "Failed to send PWK to approved peer: %s", esp_err_to_name(err));
+            ESP_LOGE(TAG, "Failed to send public key to approved peer: %s", esp_err_to_name(err));
             return err;
         }
-        ESP_LOGI(TAG, "Sent PWK to approved client - waiting for handshake completion");
+        ESP_LOGI(TAG, "Sent public key to approved client - waiting for handshake completion");
     } else {
         // No security - mark as connected immediately (legacy mode)
         if (peer->state == FPR_PEER_STATE_REJECTED) {
@@ -232,32 +228,33 @@ esp_err_t fpr_host_reject(fpr_node_t *node, const uint8_t *peer_mac)
 
 static void _host_rx_manual(fpr_node_t *node, const fpr_rx_frame_t *frame, const fpr_hello_t *info, FPR_PEER_TYPE *existing)
 {
-    /* Handshake completion after approval: the client answered our PWK
-     * with PWK+LWK. Finish the handshake without re-running the approval
-     * callback — otherwise every reply re-approves and resends the PWK,
-     * and the peers livelock before ever connecting. */
+    /* Handshake completion after approval: the client answered our
+     * public key with pub+confirm. Finish the handshake without
+     * re-running the approval callback — otherwise every reply
+     * re-approves and resends, and the peers livelock before ever
+     * connecting. */
     if (existing && existing->sec_state == FPR_SEC_STATE_ESTABLISHED &&
-        info->has_pwk && info->has_lwk) {
+        info->has_pub && info->has_confirm) {
         /* Retransmitted handshake reply for an already-established
          * peer — swallowing it here keeps the approval callback (and a
-         * PWK resend) from re-running, which would ping-pong the client
-         * back through its reset path forever. */
+         * public-key resend) from re-running, which would ping-pong the
+         * client back through its reset path forever. */
         _peer_touch(existing, frame);
         return;
     }
 
-    if (existing && existing->sec_state == FPR_SEC_STATE_PWK_SENT &&
-        info->has_pwk && info->has_lwk) {
+    if (existing && existing->sec_state == FPR_SEC_STATE_PUB_SENT &&
+        info->has_pub && info->has_confirm) {
         _peer_touch(existing, frame);
-        if (node->host_pwk_valid) {
-            fpr_sec_host_verify_and_ack(node, frame->src_mac, existing, info, node->host_pwk);
+        if (node->host_keypair_valid) {
+            fpr_sec_host_verify_and_ack(node, frame->src_mac, existing, info);
         }
         return;
     }
 
     if (existing) {
         // Check if client is requesting reconnection after restart (lost keys)
-        if (existing->state == FPR_PEER_STATE_CONNECTED && !info->has_pwk && !info->has_lwk) {
+        if (existing->state == FPR_PEER_STATE_CONNECTED && !info->has_pub && !info->has_confirm) {
             ESP_LOGI(TAG, "Client %s reconnecting (restarted) - resetting for manual approval", existing->name);
             // Reset connection and security state for re-approval
             _reset_peer_connection(existing, FPR_PEER_STATE_PENDING);
@@ -319,7 +316,7 @@ void _rx_host(fpr_node_t *node, const fpr_rx_frame_t *frame, const uint8_t *data
         // Only treat as connection request if:
         // 1. It's a control packet (id == -1), AND
         // 2. Peer doesn't exist, or not connected, or reconnecting after restart
-        bool is_reconnection = (existing && existing->state == FPR_PEER_STATE_CONNECTED && is_control_packet && !info->has_pwk && !info->has_lwk);
+        bool is_reconnection = (existing && existing->state == FPR_PEER_STATE_CONNECTED && is_control_packet && !info->has_pub && !info->has_confirm);
         bool is_connection_request = is_control_packet && (!existing || existing->state != FPR_PEER_STATE_CONNECTED || is_reconnection);
         
         if (is_connection_request) {

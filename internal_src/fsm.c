@@ -98,37 +98,37 @@ esp_err_t fpr_peer_transition(fpr_peer_t *peer, fpr_peer_event_t ev)
     return ESP_OK;
 }
 
-/* ============ Security handshake ============
+/* ============ Security handshake (v2 ECDH) ============
  *
- *              SEND_PWK   RECV_PWK     SEND_LWK   ESTABLISH   FAIL      REVERT
- * NONE         PWK_SENT   PWK_RCVD     -          ESTABLISHED -         -
- * PWK_SENT     -          -            -          ESTABLISHED  NONE      PWK_SENT
- * PWK_RCVD     -          PWK_RCVD     LWK_SENT   -            PWK_RCVD  -
- * LWK_SENT     -          -            -          ESTABLISHED  PWK_RCVD  -
- * LWK_RCVD     -          -            -          ESTABLISHED  NONE      -
- * ESTABLISHED  -          -            -          -            NONE      PWK_SENT
+ *              SEND_PUB   RECV_PUB     SEND_CONFIRM ESTABLISH   FAIL      REVERT
+ * NONE         PUB_SENT   PUB_RCVD     -            ESTABLISHED -         -
+ * PUB_SENT     -          -            -            ESTABLISHED  NONE      PUB_SENT
+ * PUB_RCVD     -          PUB_RCVD     CONFIRM_SENT -            PUB_RCVD  -
+ * CONFIRM_SENT -          -            -            ESTABLISHED  PUB_RCVD  -
+ * CONFIRM_RCVD -          -            -            ESTABLISHED  NONE      -
+ * ESTABLISHED  -          -            -            -            NONE      PUB_SENT
  *
- * PWK_SENT→ESTABLISH covers the host verifying the client's reply
- * (its LWK arrives in the same packet). The enum order is also the
+ * PUB_SENT→ESTABLISH covers the host verifying the client's reply
+ * (pub+confirm arrive in the same packet). The enum order is also the
  * monotonic progression — fpr_sec_at_least() answers "at-or-past".
  */
 static const int8_t s_sec_next[FPR_SEC_STATE_ESTABLISHED + 1][FPR_SEC_EV_COUNT] = {
-    [FPR_SEC_STATE_NONE]         = { FPR_SEC_STATE_PWK_SENT, FPR_SEC_STATE_PWK_RECEIVED,
+    [FPR_SEC_STATE_NONE]         = { FPR_SEC_STATE_PUB_SENT, FPR_SEC_STATE_PUB_RECEIVED,
                                      FSM_ILLEGAL, FPR_SEC_STATE_ESTABLISHED, FSM_ILLEGAL, FSM_ILLEGAL },
-    [FPR_SEC_STATE_PWK_SENT]     = { FSM_ILLEGAL, FSM_ILLEGAL, FSM_ILLEGAL,
+    [FPR_SEC_STATE_PUB_SENT]     = { FSM_ILLEGAL, FSM_ILLEGAL, FSM_ILLEGAL,
                                      FPR_SEC_STATE_ESTABLISHED, FPR_SEC_STATE_NONE,
-                                     FPR_SEC_STATE_PWK_SENT },
-    [FPR_SEC_STATE_PWK_RECEIVED] = { FSM_ILLEGAL, FPR_SEC_STATE_PWK_RECEIVED,
-                                     FPR_SEC_STATE_LWK_SENT, FSM_ILLEGAL,
-                                     FPR_SEC_STATE_PWK_RECEIVED, FSM_ILLEGAL },
-    [FPR_SEC_STATE_LWK_SENT]     = { FSM_ILLEGAL, FSM_ILLEGAL, FSM_ILLEGAL,
-                                     FPR_SEC_STATE_ESTABLISHED, FPR_SEC_STATE_PWK_RECEIVED,
+                                     FPR_SEC_STATE_PUB_SENT },
+    [FPR_SEC_STATE_PUB_RECEIVED] = { FSM_ILLEGAL, FPR_SEC_STATE_PUB_RECEIVED,
+                                     FPR_SEC_STATE_CONFIRM_SENT, FSM_ILLEGAL,
+                                     FPR_SEC_STATE_PUB_RECEIVED, FSM_ILLEGAL },
+    [FPR_SEC_STATE_CONFIRM_SENT]     = { FSM_ILLEGAL, FSM_ILLEGAL, FSM_ILLEGAL,
+                                     FPR_SEC_STATE_ESTABLISHED, FPR_SEC_STATE_PUB_RECEIVED,
                                      FSM_ILLEGAL },
-    [FPR_SEC_STATE_LWK_RECEIVED] = { FSM_ILLEGAL, FSM_ILLEGAL, FSM_ILLEGAL,
+    [FPR_SEC_STATE_CONFIRM_RECEIVED] = { FSM_ILLEGAL, FSM_ILLEGAL, FSM_ILLEGAL,
                                      FPR_SEC_STATE_ESTABLISHED, FPR_SEC_STATE_NONE,
                                      FSM_ILLEGAL },
     [FPR_SEC_STATE_ESTABLISHED]  = { FSM_ILLEGAL, FSM_ILLEGAL, FSM_ILLEGAL,
-                                     FSM_ILLEGAL, FPR_SEC_STATE_NONE, FPR_SEC_STATE_PWK_SENT },
+                                     FSM_ILLEGAL, FPR_SEC_STATE_NONE, FPR_SEC_STATE_PUB_SENT },
 };
 
 esp_err_t fpr_sec_transition(fpr_peer_t *peer, fpr_sec_event_t ev)

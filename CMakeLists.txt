@@ -15,6 +15,7 @@ set(FPR_SOURCES
     "fpr_transport_espnow.c"
 
     "internal_src/codec.c"
+    "internal_src/fpr_crypto.c"
     "internal_src/fsm.c"
     "internal_src/helpers.c"
     "internal_src/rx.c"
@@ -52,6 +53,7 @@ idf_component_register(
         nvs_flash
         freertos
         esp_timer
+        mbedtls
         common-utils
 )
 

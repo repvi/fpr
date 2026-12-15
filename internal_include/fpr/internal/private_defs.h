@@ -56,14 +56,18 @@ typedef struct {
     void *priv;
 } fpr_wire_peer_info_t;
 
+/* v2 handshake payload: ephemeral public keys + key-confirmation
+ * hashes. No key material ever appears here — the v1 PWK/LWK plaintext
+ * transport is gone. The struct must fit inside the fpr_package_t
+ * payload union (asserted in fpr_security.c). */
 typedef struct {
     char name[FPR_CONNECT_NAME_SIZE];
     fpr_wire_peer_info_t peer_info;
     fpr_visibility_t visibility;
-    uint8_t pwk[FPR_KEY_SIZE];  // Primary Working Key
-    uint8_t lwk[FPR_KEY_SIZE];  // Local Working Key
-    bool has_pwk;               // PWK is included
-    bool has_lwk;               // LWK is included
+    uint8_t pub[FPR_PUBKEY_SIZE];      // sender ephemeral ECDH public key
+    uint8_t confirm[FPR_CONFIRM_SIZE]; // key-confirmation hash
+    bool has_pub;                      // pub is included
+    bool has_confirm;                  // confirm is included
 } fpr_hello_t;
 
 typedef enum {
@@ -172,8 +176,12 @@ typedef struct fpr_node {
         uint32_t replay_attacks_blocked;  // Replay attack counter
     } stats;
 
-    uint8_t host_pwk[FPR_KEY_SIZE];  // Host's Primary Working Key (host mode only)
-    bool host_pwk_valid;              // Host PWK has been generated
+    /* Host-mode ephemeral ECDH keypair, generated once per host-mode
+     * session and shared across client pairings; zeroed on mode exit /
+     * deinit. Never transmitted — only host_pub crosses the wire. */
+    uint8_t host_priv[FPR_PRIVKEY_SIZE];
+    uint8_t host_pub[FPR_PUBKEY_SIZE];
+    bool host_keypair_valid;
     TaskHandle_t loop_task;
     TaskHandle_t reconnect_task;
     /* Cooperative task shutdown: each task polls its flag once per poll

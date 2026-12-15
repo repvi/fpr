@@ -295,6 +295,13 @@ static inline void _reset_peer_connection(FPR_PEER_TYPE *peer, fpr_peer_state_t 
 
 void _peer_store_data(fpr_node_t *node, const fpr_rx_frame_t *frame, const fpr_package_t *data);
 
+/* AEAD frame protection (fpr_security.c). Seal encrypts the payload in
+ * place as [nonce|tag|ciphertext] and rewrites payload_size to cover
+ * the blob; open verifies+decrypts in place, enforcing the replay
+ * window. Both no-op-fail unless keys->keys_active. */
+esp_err_t fpr_security_seal_frame(fpr_security_keys_t *keys, fpr_package_t *pkg);
+esp_err_t fpr_security_open_frame(fpr_security_keys_t *keys, fpr_package_t *pkg);
+
 esp_err_t _peer_add(fpr_node_t *node, const uint8_t *peer_mac, const char *name, bool is_connected);
 
 /* Remove a peer from peers_map and the transport peer table. */
@@ -304,7 +311,7 @@ void _route_free_cb(void *key, void *value, void *user_data);
 
 void _peer_copy_to_info(const FPR_PEER_TYPE *peer, fpr_peer_info_t *info);
 /* Defined in fpr_send.c — shared by the handshake code. */
-fpr_hello_t _connect_info(fpr_node_t *node, const uint8_t *pwk, const uint8_t *lwk);
+fpr_hello_t _connect_info(fpr_node_t *node, const uint8_t *pub, const uint8_t *confirm);
 
 /* hashmap_foreach payload for the peer-listing APIs: copy every store to
  * fpr_peer_info_t up to ctx capacity, optionally connected-only. Call

@@ -122,7 +122,7 @@ static void _client_discover_host(fpr_node_t *node, const fpr_rx_frame_t *frame,
         _client_send_request(node, frame->src_mac, "initial discovery");
 
         if (node->client_config.connection_mode == FPR_CONNECTION_AUTO) {
-            ESP_LOGI(TAG, "Host discovered: %s (waiting for PWK)", info->name);
+            ESP_LOGI(TAG, "Host discovered: %s (waiting for host public key)", info->name);
         } else {
             ESP_LOGI(TAG, "Host discovered: %s (manual connection approved)", info->name);
         }
@@ -211,36 +211,36 @@ void _rx_client(fpr_node_t *node, const fpr_rx_frame_t *frame, const uint8_t *da
             // Handle security handshake (WiFi-style) - only for control packets (id == -1)
             // In manual mode, host initiates handshake after approval
             if (is_control_packet) {
-                if (info->has_pwk && !info->has_lwk) {
-                    // Step 2: Received PWK from host
+                if (info->has_pub && !info->has_confirm) {
+                    // Step 2: Received host public key
                     
-                    // CRITICAL: If we receive a PWK while in ESTABLISHED or later state,
+                    // CRITICAL: If we receive a public key while in ESTABLISHED or later state,
                     // it means the host has restarted and lost our connection.
                     // We must reset our state and restart the handshake.
-                    if (fpr_sec_at_least(existing, FPR_SEC_STATE_LWK_SENT)) {
-                        ESP_LOGI(TAG, "Host %s appears to have restarted (received PWK while in state %d) - resetting connection",
+                    if (fpr_sec_at_least(existing, FPR_SEC_STATE_CONFIRM_SENT)) {
+                        ESP_LOGI(TAG, "Host %s appears to have restarted (received public key while in state %d) - resetting connection",
                                  existing->name, existing->sec_state);
                         _reset_peer_connection(existing, FPR_PEER_STATE_DISCOVERED);
                     }
                     
-                    // Only process if we haven't already received and processed a PWK
-                    if (existing->sec_state < FPR_SEC_STATE_PWK_RECEIVED) {
-                        // Generate own LWK and send PWK+LWK back
-                        fpr_sec_client_handle_pwk(node, frame->src_mac, existing, info);
+                    // Only process if we haven't already received and processed a public key
+                    if (existing->sec_state < FPR_SEC_STATE_PUB_RECEIVED) {
+                        // Generate keypair and send pub+confirm back
+                        fpr_sec_client_handle_pub(node, frame->src_mac, existing, info);
                     }
                     #if (FPR_DEBUG == 1)
                     else {
-                        ESP_LOGW(TAG, "Ignoring duplicate PWK - already in handshake (current_state=%d, expected<%d)", 
-                                 existing->sec_state, FPR_SEC_STATE_PWK_RECEIVED);
+                        ESP_LOGW(TAG, "Ignoring duplicate public key - already in handshake (current_state=%d, expected<%d)", 
+                                 existing->sec_state, FPR_SEC_STATE_PUB_RECEIVED);
                     }
                     #endif
-                } else if (info->has_pwk && info->has_lwk) {
-                    // Step 4: Received acknowledgment from host with PWK+LWK
+                } else if (!info->has_pub && info->has_confirm) {
+                    // Step 4: Received acknowledgment from host with key confirmation
                     
                     // CRITICAL: If we're already ESTABLISHED and receive an ACK,
                     // it's likely a retransmitted packet - safe to re-verify or ignore.
                     // If we're in NONE/DISCOVERED, this is unexpected but could mean
-                    // we missed the PWK - let's process it anyway.
+                    // we missed the public key - let's process it anyway.
                     if (existing->sec_state == FPR_SEC_STATE_ESTABLISHED) {
                         #if (FPR_DEBUG == 1)
                         ESP_LOGD(TAG, "Received ACK while already established - likely retransmit, ignoring");
@@ -249,15 +249,15 @@ void _rx_client(fpr_node_t *node, const fpr_rx_frame_t *frame, const uint8_t *da
                         return; // Already connected, ignore duplicate ACK
                     }
                     
-                    // Process ACK if we're in the correct state (LWK_SENT) or earlier
-                    if (existing->sec_state == FPR_SEC_STATE_LWK_SENT) {
+                    // Process ACK if we're in the correct state (CONFIRM_SENT) or earlier
+                    if (existing->sec_state == FPR_SEC_STATE_CONFIRM_SENT) {
                         // Verify and mark connected
                         fpr_sec_client_verify_ack(node, existing, info);
                     }
                     #if (FPR_DEBUG == 1)
                     else {
-                        ESP_LOGW(TAG, "Ignoring ACK - wrong state (current=%d, expected=%d, has_pwk=%d, has_lwk=%d)", 
-                                 existing->sec_state, FPR_SEC_STATE_LWK_SENT, info->has_pwk, info->has_lwk);
+                        ESP_LOGW(TAG, "Ignoring ACK - wrong state (current=%d, expected=%d, has_pub=%d, has_confirm=%d)", 
+                                 existing->sec_state, FPR_SEC_STATE_CONFIRM_SENT, info->has_pub, info->has_confirm);
                     }
                     #endif
                 }
@@ -539,7 +539,7 @@ void _client_reconnect_step(fpr_node_t *node, uint32_t now_ms)
                 // Handshake stalled (e.g. the host's ACK was lost). Nothing
                 // else times these states out; clear them so the next host
                 // broadcast can restart the handshake instead of us sitting
-                // in LWK_SENT forever.
+                // in CONFIRM_SENT forever.
                 int64_t age_us = esp_timer_get_time() - host_peer->last_seen;
                 uint32_t timeout_ms = _power_interval(node, FPR_RECONNECT_TIMEOUT_MS);
                 if ((uint64_t)FPR_US_TO_MS(age_us) > timeout_ms) {

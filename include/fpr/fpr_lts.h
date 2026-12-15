@@ -39,24 +39,29 @@ extern "C" {
 
 // ========== CURRENT VERSION ==========
 
-/** Current FPR protocol version (1.0.0 - First LTS Release) */
-#define FPR_PROTOCOL_VERSION        CODE_VERSION(1, 0, 0)
+/** Current FPR protocol version (2.0.0 - ECDH+AEAD security) */
+#define FPR_PROTOCOL_VERSION        CODE_VERSION(2, 0, 0)
 
-/** Minimum version we support receiving from */
-#define FPR_MIN_SUPPORTED_VERSION   CODE_VERSION(1, 0, 0)
+/** Minimum version we support receiving from. v2 is a deliberate hard
+ * break: v1 peers transmit keys in plaintext and never encrypt —
+ * silently interoperating with them would downgrade every session, so
+ * they are rejected outright. */
+#define FPR_MIN_SUPPORTED_VERSION   CODE_VERSION(2, 0, 0)
 
 // ========== VERSION HISTORY ==========
 
 /** Version 0 - Pre-versioning era (legacy devices) */
 #define FPR_VERSION_LEGACY          CODE_VERSION(0, 0, 0)
 
-/** Version 1.0.0 - First LTS release with host/client modes, security handshake, fragmentation */
+/** Version 1.0.0 - First LTS release with host/client modes, security handshake, fragmentation.
+ * INSECURE: plaintext key transport, keys never consumed by any cipher. */
 #define FPR_VERSION_1_0_0           CODE_VERSION(1, 0, 0)
 
+/** Version 2.0.0 - ECDH ephemeral key exchange + AES-256-GCM frame protection */
+#define FPR_VERSION_2_0_0           CODE_VERSION(2, 0, 0)
+
 // Future versions:
-// #define FPR_VERSION_1_1_0        CODE_VERSION(1, 1, 0)  // Extender mode completion
-// #define FPR_VERSION_1_5_0        CODE_VERSION(1, 5, 0)  // Enterprise security
-// #define FPR_VERSION_2_0_0        CODE_VERSION(2, 0, 0)  // Breaking change
+// #define FPR_VERSION_2_1_0        CODE_VERSION(2, 1,0)  // Extender mode completion
 
 // ========== FEATURE FLAGS BY VERSION ==========
 

@@ -218,6 +218,28 @@ void _rx_client(fpr_node_t *node, const fpr_rx_frame_t *frame, const uint8_t *da
                     // it means the host has restarted and lost our connection.
                     // We must reset our state and restart the handshake.
                     if (fpr_sec_at_least(existing, FPR_SEC_STATE_CONFIRM_SENT)) {
+                        if (memcmp(info->pub, existing->security.peer_pub, FPR_PUBKEY_SIZE) == 0) {
+                            /* SAME public key: this is a resend of the
+                             * handshake we already answered — the host
+                             * resends msg1 while our periodic hellos
+                             * keep arriving ahead of its ack, and our
+                             * msg2 may have been lost on the air.
+                             * Retransmit the cached response. Resetting
+                             * here instead would regenerate our keypair
+                             * and split the session: the host's
+                             * in-flight ack was derived from the keys
+                             * this handshake already produced, so the
+                             * host would report us connected while our
+                             * confirm verification rejects the ack. */
+                            ESP_LOGI(TAG, "Duplicate host public key from %s - retransmitting cached confirmation",
+                                     existing->name);
+                            fpr_hello_t cached = _connect_info(node, existing->security.local_pub,
+                                                               existing->security.our_confirm);
+                            (void)fpr_send(node, frame->src_mac, &cached, sizeof(cached),
+                                           FPR_PACKET_ID_CONTROL);
+                            _peers_unlock(node);
+                            return;
+                        }
                         ESP_LOGI(TAG, "Host %s appears to have restarted (received public key while in state %d) - resetting connection",
                                  existing->name, existing->sec_state);
                         _reset_peer_connection(existing, FPR_PEER_STATE_DISCOVERED);

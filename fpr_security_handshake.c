@@ -27,16 +27,27 @@ static const char *TAG = "fpr_sec_handshake";
 
 esp_err_t fpr_sec_host_send_pub(fpr_node_t *node, const uint8_t *peer_mac, FPR_PEER_TYPE *peer)
 {
-    ESP_RETURN_ON_FALSE(peer != NULL && peer_mac != NULL && node->host_keypair_valid,
-                        ESP_ERR_INVALID_ARG, TAG, "peer/peer_mac NULL or host keypair missing");
+    ESP_RETURN_ON_FALSE(peer != NULL && peer_mac != NULL,
+                        ESP_ERR_INVALID_ARG, TAG, "peer/peer_mac NULL");
+    /* Fresh ephemeral keypair for every handshake, stored per peer:
+     * reusing one host keypair across sessions would let an observer
+     * replay a captured client msg2 after a reconnect and re-derive the
+     * exact same session keys — resetting the replay window and
+     * resurrecting every captured frame of the old session. */
+    esp_err_t err = fpr_crypto_keypair(peer->security.local_priv, peer->security.local_pub);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "host ephemeral keypair generation failed");
+        return err;
+    }
+    peer->security.local_keypair_valid = true;
     ESP_LOGI(TAG, "Sending ephemeral public key to client: %s", peer->name);
-    fpr_hello_t response = _connect_info(node, node->host_pub, NULL);
+    fpr_hello_t response = _connect_info(node, peer->security.local_pub, NULL);
     /* Pre-arm the state BEFORE the send: on a synchronous transport the
      * client's reply is processed inside fpr_send() and is gated on
      * sec_state==PUB_SENT — a post-send assignment would clobber the
      * ESTABLISHED state that nested reply set. */
     (void)fpr_sec_transition(peer, FPR_SEC_EV_SEND_PUB);
-    esp_err_t err = fpr_send(node, peer_mac, &response, sizeof(response), FPR_PACKET_ID_CONTROL);
+    err = fpr_send(node, peer_mac, &response, sizeof(response), FPR_PACKET_ID_CONTROL);
 
     if (err != ESP_OK) {
         (void)fpr_sec_transition(peer, FPR_SEC_EV_FAIL);
@@ -49,15 +60,16 @@ esp_err_t fpr_sec_host_verify_and_ack(fpr_node_t *node, const uint8_t *peer_mac,
 {
     ESP_RETURN_ON_FALSE(peer != NULL && info != NULL && info->has_pub && info->has_confirm,
                         ESP_ERR_INVALID_ARG, TAG, "msg2 must carry pub+confirm");
-    ESP_RETURN_ON_FALSE(node->host_keypair_valid,
-                        ESP_ERR_INVALID_STATE, TAG, "host keypair missing");
+    ESP_RETURN_ON_FALSE(peer->security.local_keypair_valid,
+                        ESP_ERR_INVALID_STATE, TAG,
+                        "no ephemeral keypair for this peer — msg1 never sent");
 
     /* Compute the shared secret from the client's ephemeral public key
      * and derive the session keys. A malformed/off-curve point fails
      * inside the ECDH primitive. */
     memcpy(peer->security.peer_pub, info->pub, FPR_PUBKEY_SIZE);
     uint8_t secret[FPR_PRIVKEY_SIZE];
-    esp_err_t err = fpr_crypto_shared_secret(node->host_priv, info->pub, secret);
+    esp_err_t err = fpr_crypto_shared_secret(peer->security.local_priv, info->pub, secret);
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "ECDH failed for client %s — rejecting handshake", peer->name);
         memset(secret, 0, sizeof(secret));
@@ -65,7 +77,7 @@ esp_err_t fpr_sec_host_verify_and_ack(fpr_node_t *node, const uint8_t *peer_mac,
     }
 
     err = fpr_security_derive_session(secret,
-                                      node->host_pub, info->pub,
+                                      peer->security.local_pub, info->pub,
                                       node->mac, peer_mac,
                                       true, &peer->security,
                                       peer->security.our_confirm,
@@ -84,6 +96,13 @@ esp_err_t fpr_sec_host_verify_and_ack(fpr_node_t *node, const uint8_t *peer_mac,
         ESP_LOGW(TAG, "client key confirmation failed from %s", peer->name);
         return ESP_ERR_INVALID_RESPONSE;
     }
+
+    /* The ephemeral private key has done its job — wipe it so a later
+     * memory readback cannot recover past sessions (forward secrecy).
+     * Only on success: wiping on a failed confirm would let a forger
+     * kill an in-progress legitimate handshake with one bad frame. */
+    memset(peer->security.local_priv, 0, FPR_PRIVKEY_SIZE);
+    peer->security.local_keypair_valid = false;
 
     ESP_LOGI(TAG, "Client key confirmed: %s — session keys active", peer->name);
 

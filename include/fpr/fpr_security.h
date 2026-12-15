@@ -6,7 +6,9 @@
  *
  * Protocol v2 handshake (replaces the v1 plaintext-key transport):
  *
- * 1. Host generates an ephemeral P-256 keypair when entering host mode.
+ * 1. Host generates a fresh ephemeral P-256 keypair for every handshake,
+   per peer — never reused across sessions, so a replayed client
+   handshake cannot re-derive a past session's keys.
  * 2. Host sends its compressed public key to the client (msg1: pub).
  * 3. Client generates its own ephemeral keypair, computes the ECDH
  *    shared secret, derives the session keys, and replies with its
@@ -73,6 +75,7 @@ typedef struct {
     uint8_t rx_key[FPR_SESSION_KEY_SIZE];  // decrypts frames we receive
     uint8_t local_priv[FPR_PRIVKEY_SIZE];  // our ephemeral private scalar
     uint8_t local_pub[FPR_PUBKEY_SIZE];    // our ephemeral compressed point
+    bool local_keypair_valid;              // local keypair generated, priv not yet wiped
     uint8_t peer_pub[FPR_PUBKEY_SIZE];     // peer ephemeral compressed point
     uint8_t our_confirm[FPR_CONFIRM_SIZE];   // confirmation we send the peer
     uint8_t peer_confirm[FPR_CONFIRM_SIZE];  // confirmation the peer must send

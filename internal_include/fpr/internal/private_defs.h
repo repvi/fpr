@@ -176,12 +176,10 @@ typedef struct fpr_node {
         uint32_t replay_attacks_blocked;  // Replay attack counter
     } stats;
 
-    /* Host-mode ephemeral ECDH keypair, generated once per host-mode
-     * session and shared across client pairings; zeroed on mode exit /
-     * deinit. Never transmitted — only host_pub crosses the wire. */
-    uint8_t host_priv[FPR_PRIVKEY_SIZE];
-    uint8_t host_pub[FPR_PUBKEY_SIZE];
-    bool host_keypair_valid;
+    /* Host-mode ephemeral keypairs live per peer in
+     * peer->security.local_priv/local_pub — never node-wide: a fresh
+     * keypair per handshake is what stops a replayed client msg2 from
+     * re-deriving a past session's keys. */
     TaskHandle_t loop_task;
     TaskHandle_t reconnect_task;
     /* Cooperative task shutdown: each task polls its flag once per poll

@@ -175,33 +175,21 @@ esp_err_t fpr_host_approve(fpr_node_t *node, const uint8_t *peer_mac)
 
     ESP_LOGI(TAG, "Peer approved: %s (" MACSTR ")", peer->name, MAC2STR(peer_mac));
 
-    // Initiate security handshake by sending the ephemeral public key
+    // Initiate security handshake by sending the ephemeral public key.
+    // The v2 handshake is unconditional: send_pub generates the per-peer
+    // keypair on demand, so the v1 "no keypair — plaintext connect"
+    // fallback no longer exists (it was a silent downgrade path).
     esp_err_t err;
-    if (node->host_keypair_valid) {
-        // Send public key to start handshake
-        if (peer->state == FPR_PEER_STATE_REJECTED) {
-            (void)fpr_peer_transition(peer, FPR_PEER_EV_REQUEST);
-        }
-        err = fpr_sec_host_send_pub(node, peer_mac, peer);
-        if (err != ESP_OK) {
-            _peers_unlock(node);
-            ESP_LOGE(TAG, "Failed to send public key to approved peer: %s", esp_err_to_name(err));
-            return err;
-        }
-        ESP_LOGI(TAG, "Sent public key to approved client - waiting for handshake completion");
-    } else {
-        // No security - mark as connected immediately (legacy mode)
-        if (peer->state == FPR_PEER_STATE_REJECTED) {
-            /* Re-approving a rejected peer: walk it back through
-             * PENDING so the ESTABLISH edge is legal. */
-            (void)fpr_peer_transition(peer, FPR_PEER_EV_REQUEST);
-        }
-        (void)fpr_peer_transition(peer, FPR_PEER_EV_ESTABLISH);
-        err = fpr_send_device_info(node, peer_mac);
-        if (err != ESP_OK) {
-            ESP_LOGE(TAG, "Failed to send approval to peer: %s", esp_err_to_name(err));
-        }
+    if (peer->state == FPR_PEER_STATE_REJECTED) {
+        (void)fpr_peer_transition(peer, FPR_PEER_EV_REQUEST);
     }
+    err = fpr_sec_host_send_pub(node, peer_mac, peer);
+    if (err != ESP_OK) {
+        _peers_unlock(node);
+        ESP_LOGE(TAG, "Failed to send public key to approved peer: %s", esp_err_to_name(err));
+        return err;
+    }
+    ESP_LOGI(TAG, "Sent public key to approved client - waiting for handshake completion");
 
     _peers_unlock(node);
     return err;
@@ -246,9 +234,7 @@ static void _host_rx_manual(fpr_node_t *node, const fpr_rx_frame_t *frame, const
     if (existing && existing->sec_state == FPR_SEC_STATE_PUB_SENT &&
         info->has_pub && info->has_confirm) {
         _peer_touch(existing, frame);
-        if (node->host_keypair_valid) {
-            fpr_sec_host_verify_and_ack(node, frame->src_mac, existing, info);
-        }
+        fpr_sec_host_verify_and_ack(node, frame->src_mac, existing, info);
         return;
     }
 

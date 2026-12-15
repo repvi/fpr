@@ -29,17 +29,31 @@ esp_err_t fpr_sec_host_send_pub(fpr_node_t *node, const uint8_t *peer_mac, FPR_P
 {
     ESP_RETURN_ON_FALSE(peer != NULL && peer_mac != NULL,
                         ESP_ERR_INVALID_ARG, TAG, "peer/peer_mac NULL");
-    /* Fresh ephemeral keypair for every handshake, stored per peer:
-     * reusing one host keypair across sessions would let an observer
-     * replay a captured client msg2 after a reconnect and re-derive the
-     * exact same session keys — resetting the replay window and
-     * resurrecting every captured frame of the old session. */
-    esp_err_t err = fpr_crypto_keypair(peer->security.local_priv, peer->security.local_pub);
-    if (err != ESP_OK) {
-        ESP_LOGE(TAG, "host ephemeral keypair generation failed");
-        return err;
+    /* Fresh ephemeral keypair for every handshake SESSION, stored per
+     * peer: reusing one host keypair across sessions would let an
+     * observer replay a captured client msg2 after a reconnect and
+     * re-derive the exact same session keys — resetting the replay
+     * window and resurrecting every captured frame of the old session.
+     *
+     * Within one session, though, a resend must reuse the SAME keypair.
+     * Unkeyed re-hellos (a client that never received msg1) re-enter
+     * this function, and P-256 key generation is tens of milliseconds
+     * of ECC on the Wi-Fi RX task: regenerating per hello would hand
+     * any unpaired radio a CPU-amplification knob against legitimate
+     * traffic. Session boundaries are enforced by
+     * _reset_peer_connection(), which zeroes the whole security struct
+     * — including local_keypair_valid — so the first msg1 of a new
+     * session always generates afresh while resends within the session
+     * cost nothing. */
+    esp_err_t err;
+    if (!peer->security.local_keypair_valid) {
+        err = fpr_crypto_keypair(peer->security.local_priv, peer->security.local_pub);
+        if (err != ESP_OK) {
+            ESP_LOGE(TAG, "host ephemeral keypair generation failed");
+            return err;
+        }
+        peer->security.local_keypair_valid = true;
     }
-    peer->security.local_keypair_valid = true;
     ESP_LOGI(TAG, "Sending ephemeral public key to client: %s", peer->name);
     fpr_hello_t response = _connect_info(node, peer->security.local_pub, NULL);
     /* Pre-arm the state BEFORE the send: on a synchronous transport the

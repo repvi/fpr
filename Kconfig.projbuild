@@ -63,9 +63,9 @@ menu "fpr"
         bool "Enable Legacy Protocol Support"
         default y
         help
-            Enable support for legacy FPR protocol.
-            This allows communication with older devices using the previous protocol version.
-            Disable to save memory if legacy support is not needed.
+            Currently unused compatibility placeholder. Protocol v2 makes a
+            hard security break and rejects v0/v1 peers regardless of this
+            setting; it is retained only for a future migration handler.
     
     config FPR_RECONNECT_TASK_CORE_PIN_VALUE
         int "Reconnect Task Core Pin Value"

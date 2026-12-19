@@ -3,9 +3,10 @@
  * @brief Version-Aware Packet Handler Dispatcher
  * 
  * Routes incoming packets to appropriate handlers based on protocol version.
- * Supports legacy (v0), current (v1.x), and future protocol versions.
+ * Accepts the current 2.x family and rejects legacy or unknown-major
+ * versions; newer majors reach only the explicit rejection scaffold.
  * 
- * @version 1.0.0
+ * @version 2.0.0
  * @date December 2025
  */
 

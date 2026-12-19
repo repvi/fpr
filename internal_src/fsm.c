@@ -25,8 +25,8 @@ static const char *TAG = "fpr_fsm";
  *              START  STOP  PAUSE  RESUME  DEINIT
  * UNINIT       -      -     -      -       -
  * INIT         START  STOP  -      -       UNINIT
- * STARTED      -      STOP  PAUSE  -       -
- * PAUSED       -      STOP  -      STARTED -
+ * STARTED      -      STOP  PAUSE  -       UNINIT
+ * PAUSED       -      STOP  -      STARTED UNINIT
  * STOPPED      START  -     -      -       UNINIT
  *
  * STARTED→START and PAUSED→PAUSE stay illegal: a caller that wants
@@ -63,8 +63,8 @@ esp_err_t fpr_node_transition(fpr_node_t *node, fpr_node_event_t ev)
  * REJECTED         PEND  -     BLOCK  -        -
  * BLOCKED          -     -     -      DISC     -
  *
- * ESTABLISH reaches CONNECTED from PENDING (approval flow) and from
- * DISCOVERED (no-PWK auto-approve). Removal deletes the store — a
+ * ESTABLISH reaches CONNECTED from PENDING (manual approval flow) and
+ * from DISCOVERED (automatic-approval flow). Removal deletes the store — a
  * remove is not a state edge. _reset_peer_connection() is the
  * sanctioned forced-reset primitive: it bypasses the table on purpose
  * because it also tears down sec keys, watermark and fragment state.

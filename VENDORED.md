@@ -14,7 +14,9 @@ in-tree vendored state.
   only remaining raminox-side dependency; the public headers are
   otherwise self-contained.
 - ESP-IDF: `esp_now`, `esp_wifi`, `esp_timer`, `esp_heap_caps`,
-  `esp_log`, `esp_check`, `esp_mac`, FreeRTOS (task/queue/semphr).
+  `esp_random`, `esp_log`, `esp_check`, `esp_mac`, `nvs_flash`, FreeRTOS
+  (task/queue/semphr), and mbedTLS for the firmware crypto backend. Host
+  builds can use OpenSSL through the host-test compatibility path.
 
 Version macros live locally in `include/fpr/fpr_version.h` (vendored
 from `lib/version_control.h`); the library no longer includes

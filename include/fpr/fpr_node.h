@@ -70,8 +70,8 @@ typedef struct {
 } fpr_task_slot_t;
 
 /**
- * @brief Allocate and initialize a node. One heap allocation; opens no
- *        radio and starts no tasks.
+ * @brief Allocate and initialize a node. Initializes and opens the
+ *        configured transport but starts no tasks or periodic work.
  * @param cfg Node configuration (name + init + callbacks).
  * @param out Receives the node handle.
  * @return ESP_OK, ESP_ERR_INVALID_ARG, or ESP_ERR_NO_MEM.
@@ -99,8 +99,8 @@ void fpr_destroy(fpr_node_t *node);
 esp_err_t fpr_set_callbacks(fpr_node_t *node, const fpr_node_callbacks_t *callbacks);
 
 /**
- * @brief Open the transport and mark the node started. A node that
- *        never picked a mode starts as CLIENT; an explicit
+ * @brief Mark the node started (the transport opened during create/init).
+ *        A node that never picked a mode starts as CLIENT; an explicit
  *        fpr_set_mode() before start is honored.
  */
 esp_err_t fpr_start(fpr_node_t *node);
@@ -116,9 +116,10 @@ esp_err_t fpr_get_state(fpr_node_t *node, fpr_state_t *out);
 
 /**
  * @brief Set the operating mode. Registers the broadcast peer on the
- *        transport, generates the host PWK (host mode) and installs
- *        the mode's RX handler. The mode is applied even when a step
- *        fails; the first failing step's error is returned.
+ *        transport and installs the mode's RX handler. Security keys
+ *        are negotiated per peer during the ephemeral ECDH handshake.
+ *        The mode is applied even when a step fails; the first failing
+ *        step's error is returned.
  */
 esp_err_t fpr_set_mode(fpr_node_t *node, fpr_mode_type_t mode);
 esp_err_t fpr_get_mode(fpr_node_t *node, fpr_mode_type_t *out);

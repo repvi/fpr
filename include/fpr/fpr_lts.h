@@ -8,24 +8,20 @@
  * for the FPR protocol. Use these to determine which features are
  * available and which legacy handlers are needed.
  * 
- * @version 1.0.0
- * @date December 2024
- * 
+ * @version 2.0.0
+ * @date December 2025
+ *
  * VERSION POLICY:
  * - Major version change: Breaking protocol changes (packet structure)
- * - Minor version change: New features, backward compatible
+ * - Minor version change: New features, backward compatible within the major
  * - Patch version change: Bug fixes only
- * 
+ *
  * COMPATIBILITY RULES:
- * - Same major version: Fully compatible
- * - Different major version: Requires legacy handler
- * - Version 0: Pre-versioning era (legacy)
- * 
- * LTS SUPPORT:
- * - Version 1.0.0 is the first LTS (Long-Term Support) release
- * - LTS versions receive security and critical bug fixes for 2+ years
- * - Host and Client modes are fully functional and production-ready
- * - Extender mode is under active development for version 1.1.0
+ * - Same major version 2.x: compatible
+ * - Version 0/1: rejected outright; v1 key transport was insecure
+ * - Newer major versions: rejected by the future-version scaffold
+ * - Extender mode remains experimental even though the version predicates
+ *   describe the wire-format capability bits
  */
 
 #include "fpr/fpr_version.h"
@@ -77,9 +73,11 @@ extern "C" {
 // ========== COMPATIBILITY CHECKS ==========
 
 /**
- * @brief Check if a remote version is compatible with current protocol
+ * @brief Check the minimum supported-version floor
  * @param remote_version Version reported by remote device
- * @return true if we can communicate, false if incompatible
+ * @return true if the version is not legacy. This is not sufficient by
+ * itself to prove communicability: callers must still route newer major
+ * versions through the explicit newer-version rejection/handler path.
  */
 static inline bool fpr_version_is_compatible(code_version_t remote_version)
 {
@@ -98,9 +96,10 @@ static inline bool fpr_version_is_current(code_version_t remote_version)
 }
 
 /**
- * @brief Check if a remote version is older and needs legacy handling
+ * @brief Check whether a remote version belongs to the legacy major range
  * @param remote_version Version reported by remote device
- * @return true if older version that needs legacy handler
+ * @return true for legacy versions. Current policy rejects them; this is
+ * only a classification predicate for the dispatch/rejection path.
  */
 static inline bool fpr_version_needs_legacy_handler(code_version_t remote_version)
 {
@@ -110,9 +109,10 @@ static inline bool fpr_version_needs_legacy_handler(code_version_t remote_versio
 }
 
 /**
- * @brief Check if a remote version is newer (future compatibility)
+ * @brief Check whether a remote version is a newer major version
  * @param remote_version Version reported by remote device
- * @return true if newer major version
+ * @return true for a newer major. Current policy routes these only to
+ * the explicit rejection scaffold, not a forward-compatibility parser.
  */
 static inline bool fpr_version_needs_newer_handler(code_version_t remote_version)
 {

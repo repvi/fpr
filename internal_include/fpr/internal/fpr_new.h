@@ -2,23 +2,15 @@
 
 /**
  * @file fpr_new.h
- * @brief Future Protocol Version Handlers
- * 
- * This module handles packets from newer FPR protocol versions that
- * this device doesn't fully understand. It provides forward compatibility
- * by attempting to extract compatible fields from future packet formats.
- * 
- * When This Handler is Used:
- * - A device running v1.0.0 receives a packet from a v2.x device
- * - The packet format may have changed, but core fields may be compatible
- * - This handler attempts graceful degradation rather than dropping packets
- * 
- * Compatibility Strategy:
- * - Extract basic packet fields (MAC addresses, hop count, etc.)
- * - Process what can be understood, ignore unknown fields
- * - Log warnings about version mismatch for debugging
- * 
- * @version 1.0.0
+ * @brief Future protocol-version rejection scaffold
+ *
+ * Packets with a newer major version are routed here after the generic
+ * version predicates run. No future wire format is currently implemented,
+ * so the handler logs and rejects them rather than guessing at compatible
+ * fields. Replace that rejection only with an explicit, tested migration
+ * or compatibility parser.
+ *
+ * @version 2.0.0
  * @date December 2025
  */
 
@@ -35,18 +27,18 @@ extern "C" {
 #endif
 
 /**
- * @brief Handle packets from future protocol versions
- * 
- * Attempts to process packets from newer protocol versions that may
- * have extended or modified packet formats. If the packet structure
- * is compatible enough, it extracts what it can.
- * 
+ * @brief Handle a packet from a future protocol major version
+ *
+ * Current behavior is deliberately conservative: log the version and drop
+ * the packet. Do not return true unless the wire format has been decoded
+ * and validated explicitly.
+ *
  * @param version Protocol version of the received packet
  * @param frame Transport receive frame (source MAC, RSSI, etc.)
  * @param data Raw packet data
  * @param len Packet length
- * @return true if packet was processed successfully (even partially)
- * @return false if packet should be dropped (incompatible)
+ * @return true only when a real future-version handler accepts the packet
+ * @return false when the packet must be dropped
  */
 bool fpr_new_handle_protocol_version(code_version_t version, const fpr_rx_frame_t *frame, const uint8_t *data, int len);
 

@@ -1,11 +1,13 @@
 /**
  * @file fpr_new.c
- * @brief Future Protocol Version Handlers for Forward Compatibility
+ * @brief Future Protocol Version rejection scaffold
  * 
- * Handles packets from newer protocol versions. Provides forward compatibility
- * by attempting to extract compatible fields from future packet formats.
- * 
- * @version 1.0.0
+ * Handles packets from newer protocol versions. This is currently a
+ * deliberate rejection scaffold: no future packet format is implemented,
+ * so unknown major versions are logged and dropped rather than parsed
+ * optimistically.
+ *
+ * @version 2.0.0
  * @date December 2025
  */
 

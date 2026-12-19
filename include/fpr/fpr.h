@@ -2,7 +2,7 @@
  * @file fpr.h
  * @brief FPR (Fast Peer Router) Network Protocol API
  *
- * FPR is a lightweight, secure mesh networking library for ESP32 devices
+ * FPR is a lightweight peer-to-peer networking library for ESP32 devices
  * that enables WiFi-like connectivity without requiring traditional WiFi
  * infrastructure. The radio sits behind the injected fpr_transport_t
  * port (ESP-NOW, or an in-memory fake
@@ -11,16 +11,16 @@
  * Features:
  * - Broadcast-based discovery and unicast connection handshake
  * - Host/Client modes with auto/manual connection flows
- * - WiFi WPA2-style 4-way security handshake
+ * - Ephemeral ECDH key exchange with AES-256-GCM unicast data protection
  * - Packet fragmentation for large payloads
  * - Network statistics and diagnostics
- * - Protocol versioning for forward/backward compatibility
+ * - Explicit protocol-version gates; insecure legacy versions are rejected
  *
  * Modes:
  * - HOST: Central coordinator accepting client connections (Stable)
  * - CLIENT: Connect to hosts and communicate (Stable)
  * - EXTENDER: Mesh relay for multi-hop routing (Under Development)
- * - BROADCAST: Send to all devices in range
+ * - BROADCAST: broadcast-capable compatibility mode (no independent RX handler)
  *
  * Usage (see fpr_node.h for the full API):
  * 1. Initialize WiFi (required for ESP-NOW)
@@ -32,7 +32,7 @@
  * 6. Use fpr_send() or fpr_broadcast() to send data
  *
  * @author Alejandro Ramirez
- * @version 1.0.0
+ * @version 2.0.0
  * @date December 2025
  * @since August 2025
  */
@@ -60,7 +60,7 @@ code_version_t fpr_get_protocol_version(void);
 
 /**
  * @brief Get protocol version as human-readable string.
- * @param buf Buffer to store version string (e.g., "1.0.0").
+ * @param buf Buffer to store version string (e.g., "2.0.0").
  * @param buf_size Size of the buffer.
  */
 esp_err_t fpr_get_protocol_version_string(char *buf, size_t buf_size);

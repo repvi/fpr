@@ -420,7 +420,7 @@ esp_err_t fpr_start(fpr_node_t *node)
      * started nodes have no RX handler and would silently drop frames.
      * An explicit fpr_set_mode() before start is honored. The implicit
      * set_mode result must propagate: it partially applies on failure
-     * (broadcast peer / PWK setup), and a "started" node whose setup
+     * (broadcast-peer registration), and a "started" node whose setup
      * failed can never announce or complete a connection. */
     if (node->current_mode == FPR_MODE_DEFAULT) {
         const esp_err_t mode_err = fpr_set_mode(node, FPR_MODE_CLIENT);

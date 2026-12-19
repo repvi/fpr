@@ -1,137 +1,84 @@
-# FPR Test Quick Reference
+# FPR hardware-test quick start
 
-## Building Tests
+These tests run on real ESP32 boards. Host-mode tests are separate host-unit tests; the files in this directory are firmware test applications.
 
-### Windows (PowerShell)
-```powershell
-.\build_test.ps1 host      # Host test
-.\build_test.ps1 client    # Client test
-.\build_test.ps1 extender  # Extender test
-.\build_test.ps1 main      # Return to normal build
+There are no `build_test.sh`/`build_test.ps1` scripts in the current tree. Use the `examples/default` project and Kconfig.
+
+## Configure with Kconfig
+
+```sh
+cd examples/default
+idf.py menuconfig
 ```
 
-### Linux/Mac (Bash)
-```bash
-./build_test.sh host       # Host test
-./build_test.sh client     # Client test
-./build_test.sh extender   # Extender test
-./build_test.sh main       # Return to normal build
+Go to **Component config → fpr** and:
+
+1. Enable **Enable FPR Test Mode**.
+2. Choose exactly one role under **Select FPR Test Role**: Host, Client, Extender, or Data Size Test.
+3. Leave **Enable FPR Test Auto Start** enabled for a boot-time test.
+4. Build and flash each board:
+
+```sh
+idf.py build
+idf.py -p /dev/ttyUSB0 flash monitor
 ```
 
-## Flashing and Monitoring
+Use the same role configuration only where appropriate: one host and one client for the normal two-board test; one data-size host and one data-size client for the fragmentation test.
 
-After building:
-```bash
-idf.py flash monitor
-```
+## Compile definitions
 
-Or combined with build:
-```bash
-idf.py build flash monitor
-```
+The example's `main.c` maps the Kconfig `CONFIG_FPR_TEST_*` choices to its
+internal `FPR_TEST_*` macros. Defining those internal macros by hand is only
+useful when embedding a helper in another application; it is not a substitute
+for enabling `CONFIG_FPR_TEST_MODE`, because the fpr component uses that
+Kconfig symbol to decide whether to compile the test sources.
 
-## Test Configuration
+## Normal two-board test
 
-Edit the test file before building to change behavior:
+1. Flash one board with **Host** selected.
+2. Flash a second board with **Client** selected.
+3. Start the host first, then the client.
+4. Watch the serial logs for discovery, connection approval/handshake, and periodic messages. Established unicast application traffic uses the protocol-v2 encrypted session.
 
-### Host Test (`test/test_fpr_host.c`)
+## Extender smoke test
+
+Extender mode is experimental. For a three-board smoke test, flash one host, one extender, and one client, then place the extender between the other boards. Use the extender log only as a diagnostic aid; it is not a stable product feature yet.
+
+## Configuration structs
+
+When calling the test helpers directly instead of auto-start, configure them with:
+
 ```c
-#define TEST_AUTO_MODE      1  // 1=auto, 0=manual
-#define TEST_MAX_PEERS      5  // Max peers (0=unlimited)
-#define TEST_ECHO_ENABLED   1  // Echo data back
+fpr_host_test_config_t host_cfg = {
+    .auto_mode = true,
+    .max_peers = 5,
+    .echo_enabled = true,
+    .use_latest_only_mode = false,
+};
+
+fpr_client_test_config_t client_cfg = {
+    .auto_mode = true,
+    .scan_duration_ms = 5000,
+    .message_interval_ms = 5000,
+    .use_latest_only_mode = false,
+};
 ```
 
-### Client Test (`test/test_fpr_client.c`)
-```c
-#define TEST_AUTO_MODE          1     // 1=auto, 0=manual
-#define TEST_SCAN_DURATION_MS   5000  // Scan time
-#define TEST_MESSAGE_INTERVAL_MS 5000 // Message frequency
-```
+See [USAGE_FROM_MAIN.md](USAGE_FROM_MAIN.md) for direct-call examples.
 
-## Quick Test Setup
+## Returning to a normal build
 
-### Two-Device Test
-1. **Device 1 (Host):**
-   ```bash
-   .\build_test.ps1 host
-   idf.py flash monitor
-   ```
+Disable **Enable FPR Test Mode** in menuconfig, or remove the test compile definitions, then rebuild:
 
-2. **Device 2 (Client):**
-   ```bash
-   .\build_test.ps1 client
-   idf.py flash monitor
-   ```
-
-### Three-Device Mesh Test
-1. **Device 1 (Host):**
-   ```bash
-   .\build_test.ps1 host
-   idf.py flash monitor
-   ```
-
-2. **Device 2 (Extender):**
-   ```bash
-   .\build_test.ps1 extender
-   idf.py flash monitor
-   ```
-
-3. **Device 3 (Client):**
-   ```bash
-   .\build_test.ps1 client
-   idf.py flash monitor
-   ```
-
-## Returning to Normal Build
-
-When done testing:
-```bash
-.\build_test.ps1 main
+```sh
+idf.py fullclean
 idf.py build flash monitor
 ```
 
 ## Troubleshooting
 
-**Build fails with "component not found":**
-- Ensure you're in the firmware directory
-- Check that `components/fpr/test/CMakeLists.txt` exists
-
-**Test doesn't run:**
-- Verify the correct test is uncommented in `components/fpr/test/CMakeLists.txt`
-- Check serial output for initialization errors
-
-**Connection issues:**
-- Ensure both devices are in range
-- Check WiFi is initialized (should see in logs)
-- Verify both devices called `fpr_start()`
-
-## File Structure
-
-```
-firmware/
-├── build_test.ps1          # Windows build script
-├── build_test.sh           # Linux/Mac build script
-└── components/fpr/
-    ├── fpr.h               # FPR API
-    ├── fpr.c               # FPR implementation
-    ├── README.md           # FPR usage guide
-    └── test/
-        ├── CMakeLists.txt      # Test component config
-        ├── test_fpr_host.c     # Host test
-        ├── test_fpr_client.c   # Client test
-        ├── test_fpr_extender.c # Extender test
-        ├── README_TESTS.md     # Full documentation
-        └── QUICK_START.md      # This file
-```
-
-## Next Steps
-
-1. Build and flash host test
-2. Build and flash client test on another device
-3. Monitor serial output on both devices
-4. Observe automatic connection and messaging
-5. Experiment with configuration options
-6. Try manual mode for connection control
-7. Add third device as extender for mesh testing
-
-For detailed information, see `components/fpr/test/README_TESTS.md`
+- **No discovery:** confirm both boards use the same Wi-Fi channel (`FPR_WIFI_CHANNEL`, or 0 for the current channel) and are close enough for ESP-NOW.
+- **No connection:** protocol v2 is a hard break. Both boards must run the same current fpr revision; v1 peers are rejected.
+- **Manual mode never connects:** manual client mode needs a selection callback or an explicit `fpr_client_connect()`; manual host mode needs approval through the request callback/`fpr_host_approve()`.
+- **Nothing starts:** check that auto-start is enabled or that your `app_main()` calls the relevant `fpr_*_test_start()` function.
+- **Build errors after changing roles:** run `idf.py fullclean` so stale generated `sdkconfig` state and objects are removed.

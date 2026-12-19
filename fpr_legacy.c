@@ -1,16 +1,16 @@
 /**
  * @file fpr_legacy.c
- * @brief Legacy Protocol Handlers for Backward Compatibility
+ * @brief Legacy protocol migration hooks (currently unwired)
  * 
- * Processes packets from older firmware versions (v0 pre-versioning era).
- * Provides graceful degradation for networks with mixed firmware versions.
+ * Contains the legacy-packet migration hooks for older firmware versions.
+ * They do not currently provide mixed-network compatibility.
  *
- * NOTE: currently unwired — rx.c's version gate rejects v0 packets at
+ * NOTE: currently unwired — rx.c's version gate rejects v0/v1 packets at
  * the compatibility check before any legacy dispatch, so nothing calls
- * these handlers. Retained (documented) as the migration hook for a
- * future v2 protocol.
+ * these handlers. Retained (documented) as a migration hook should a
+ * future compatibility handler ever be designed.
  * 
- * @version 1.0.0
+ * @version 2.0.0
  * @date December 2025
  */
 #include "fpr/internal/fpr_legacy.h"
@@ -51,8 +51,11 @@ bool fpr_legacy_handle_protocol_v0(const fpr_rx_frame_t *frame, const uint8_t *d
     // ========== V0 -> V1 MIGRATION ==========
     // For v0 -> v1: Protocol structure is identical, just version wasn't set.
     // Return true to indicate packet can be processed with current handler.
+    // This branch is presently unreachable because the receive gate rejects
+    // legacy versions before dispatch.
     //
-    // FUTURE: When v2 is released with breaking changes, add conversion here:
+    // FUTURE: If a real legacy migration path is ever designed, add explicit
+    // conversion here instead of optimistic passthrough:
     //
     // typedef struct {
     //     // Old v0/v1 packet structure fields

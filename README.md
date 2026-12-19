@@ -118,4 +118,4 @@ Use `FPR_PACKET_ID_CONTROL` only for FPR-internal control traffic; application p
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT.

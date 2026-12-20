@@ -1,290 +1,135 @@
-# FPR Library Tests
+# FPR firmware test helpers
 
-This directory contains test programs for the FPR (Firmware Peer-to-Peer Routing) library.
+This directory contains board-test helpers for the FPR library. They run on real ESP32 hardware through ESP-NOW; they are distinct from the host-unit-test harness in Raminox's `firmware/test/host/fpr/`.
 
-## Test Files
+Build them through `examples/default` as described in [QUICK_START.md](QUICK_START.md). Enable `CONFIG_FPR_TEST_MODE` and select exactly one role.
 
-### 1. `test_fpr_host.c`
-Tests the FPR library in Host mode.
+## Helper roles
 
-**Features:**
-- Automatic or manual connection mode (configurable)
-- Peer discovery with callbacks
-- Connection approval/rejection (manual mode)
-- Data echo functionality
-- Periodic statistics and peer listing
-- Broadcast messaging
+### `test_fpr_host.c` / `test_fpr_host.h`
 
-**Configuration:**
+Runs a host node.
+
+Features:
+
+- automatic or manual connection approval
+- peer discovery and peer-table logging
+- optional echo of received application data
+- periodic statistics
+- optional `FPR_QUEUE_MODE_LATEST_ONLY` queue-mode checks
+
+Direct-start configuration:
+
 ```c
-#define TEST_AUTO_MODE      1  // 1=auto, 0=manual
-#define TEST_MAX_PEERS      5  // Max connected peers
-#define TEST_ECHO_ENABLED   1  // Echo received data back
+fpr_host_test_config_t config = {
+    .auto_mode = true,
+    .max_peers = 5,
+    .echo_enabled = true,
+    .use_latest_only_mode = false,
+};
+esp_err_t err = fpr_host_test_start(&config);
 ```
 
-**How to Run:**
-1. Compile: Use build script `.\build_test.ps1 host` or edit `components/fpr/test/CMakeLists.txt`
-2. Flash to Device 1
-3. Monitor serial output
-4. Watch for client connections
+`max_peers = 0` means unlimited. Passing NULL uses the built-in defaults.
 
-**Expected Output:**
-```
-[FPR_HOST_TEST] FPR Host is now RUNNING
-[FPR_HOST_TEST] [DISCOVERY] Peer #1: FPR-Client-Test (xx:xx:xx:xx:xx:xx) RSSI: -45 dBm
-[FPR_HOST_TEST] [CONNECT] Peer connected: FPR-Client-Test
-[FPR_HOST_TEST] [DATA] Message #1 from xx:xx:xx:xx:xx:xx (hops: 0, size: 25 bytes)
-[FPR_HOST_TEST] [ECHO] Echo sent successfully
-```
+### `test_fpr_client.c` / `test_fpr_client.h`
 
-### 2. `test_fpr_client.c`
-Tests the FPR library in Client mode.
+Runs a client node.
 
-**Features:**
-- Automatic or manual connection mode (configurable)
-- Host discovery and scanning
-- Automatic reconnection
-- Periodic message sending
-- Connection statistics
-- Best host selection (manual mode)
+Features:
 
-**Configuration:**
+- automatic or manual host selection
+- host discovery and connection status logging
+- periodic test messages after connection
+- reconnect monitoring after the bounded discovery loop
+- optional `FPR_QUEUE_MODE_LATEST_ONLY` queue-mode checks
+
+Direct-start configuration:
+
 ```c
-#define TEST_AUTO_MODE          1     // 1=auto, 0=manual
-#define TEST_SCAN_DURATION_MS   5000  // Scan time (manual mode)
-#define TEST_MESSAGE_INTERVAL_MS 5000 // Message frequency
+fpr_client_test_config_t config = {
+    .auto_mode = true,
+    .scan_duration_ms = 5000,
+    .message_interval_ms = 5000,
+    .use_latest_only_mode = false,
+};
+esp_err_t err = fpr_client_test_start(&config);
 ```
 
-**How to Run:**
-1. Ensure a host is running first
-2. Compile: Use build script `.\build_test.ps1 client` or edit `components/fpr/test/CMakeLists.txt`
-3. Flash to Device 2
-4. Monitor serial output
-5. Watch connection and messaging
+### `test_fpr_extender.c` / `test_fpr_extender.h`
 
-**Expected Output:**
-```
-[FPR_CLIENT_TEST] FPR Client is now RUNNING
-[FPR_CLIENT_TEST] [DISCOVERY] Host found #1: FPR-Host-Test (xx:xx:xx:xx:xx:xx) RSSI: -50 dBm
-[FPR_CLIENT_TEST] [CONNECT] *** Connected to host: FPR-Host-Test ***
-[FPR_CLIENT_TEST] [SEND] Sending message: "Test message #1 from client"
-[FPR_CLIENT_TEST] [SEND] Message sent successfully
-[FPR_CLIENT_TEST] [DATA] Message #1 (echo response)
-```
+Runs the experimental extender role and logs forwarding/statistics. Use it only for mesh experiments; extender mode is not a stable production feature.
 
-### 3. `test_fpr_extender.c`
-Tests the FPR library in Extender mode.
-
-**Features:**
-- Message relay monitoring
-- Relay statistics
-- Minimal configuration
-
-**How to Run:**
-1. Ensure host and client are running
-2. Compile: Use build script `.\build_test.ps1 extender` or edit `components/fpr/test/CMakeLists.txt`
-3. Flash to Device 3
-4. Place device between host and client
-5. Monitor relay activity
-
-**Expected Output:**
-```
-[FPR_EXTENDER_TEST] FPR Extender is now RUNNING
-[FPR_EXTENDER_TEST] [RELAY] Message #1
-[FPR_EXTENDER_TEST]   From: xx:xx:xx:xx:xx:xx
-[FPR_EXTENDER_TEST]   To: yy:yy:yy:yy:yy:yy
-[FPR_EXTENDER_TEST]   Hops: 1
-```
-
-## Test Scenarios
-
-### Scenario 1: Basic Host-Client Communication
-1. Flash Device 1 with `test_fpr_host.c` (auto mode)
-2. Flash Device 2 with `test_fpr_client.c` (auto mode)
-3. Power both devices
-4. Observe automatic connection and message exchange
-
-### Scenario 2: Manual Connection with Approval
-1. Flash Device 1 with `test_fpr_host.c` (manual mode)
-2. Flash Device 2 with `test_fpr_client.c` (manual mode)
-3. Observe host scanning and approval process
-4. Watch connection establishment
-
-### Scenario 3: Multi-Hop Mesh Network
-1. Flash Device 1 with `test_fpr_host.c`
-2. Flash Device 2 with `test_fpr_extender.c`
-3. Flash Device 3 with `test_fpr_client.c`
-4. Place devices in line (Host -> Extender -> Client)
-5. Observe messages routing through extender
-
-### Scenario 4: Multiple Clients
-1. Flash Device 1 with `test_fpr_host.c` (max_peers = 5)
-2. Flash Devices 2-4 with `test_fpr_client.c`
-3. Observe multiple clients connecting
-4. Watch host broadcast messages to all
-
-### Scenario 5: Connection Stress Test
-1. Flash Device 1 with `test_fpr_host.c`
-2. Flash Device 2 with `test_fpr_client.c`
-3. Power cycle client device repeatedly
-4. Observe reconnection behavior and statistics
-
-## Modifying Tests
-
-### Change Connection Mode
 ```c
-// In test_fpr_host.c or test_fpr_client.c
-#define TEST_AUTO_MODE 0  // Change to 0 for manual mode
+esp_err_t err = fpr_extender_test_start();
 ```
 
-### Adjust Message Frequency
+### `test_fpr_data_sizes.c` / `test_fpr_data_sizes.h`
+
+Runs the fragmentation/reassembly data-size test as either a receiver/echo host or a sender client. It exercises payloads of 50, 100, 150, 200, 250, 300, 350, 400, 450, 500, 600, 700, 750, 800, 850, 900, 950, and 1000 bytes with deterministic byte-pattern verification.
+
 ```c
-// In test_fpr_client.c
-#define TEST_MESSAGE_INTERVAL_MS 1000  // Send every 1 second
+fpr_data_size_test_config_t config = {
+    .auto_mode = true,
+    .test_interval_ms = 2000,
+    .echo_mode = true,
+};
+esp_err_t err = fpr_data_size_test_host_start(&config);    // one board
+esp_err_t err2 = fpr_data_size_test_client_start(&config); // other board
 ```
 
-### Change Peer Limit
-```c
-// In test_fpr_host.c
-#define TEST_MAX_PEERS 10  // Allow up to 10 clients
-```
+Kconfig's data-size menu can select host/client mode, echo, interval, receive timeout, and strict payload verification. See [DATA_SIZE_TEST_GUIDE.md](DATA_SIZE_TEST_GUIDE.md).
 
-### Disable Echo
-```c
-// In test_fpr_host.c
-#define TEST_ECHO_ENABLED 0  // Don't echo back
-```
+## Common runtime behavior
 
-## Compiling Tests
+The helpers use static `fpr_node_t` storage through `fpr_init_at()`. They open the transport during initialization, start the node, install the role mode, run a bounded discovery loop on caller-owned static task storage, and then start the persistent reconnect/keepalive task where applicable.
 
-### Method 1: Using Build Scripts (Recommended)
+The exact log text evolves with the implementation. Treat logs as diagnostics rather than a golden-output contract; the important sequence is:
 
-**PowerShell (Windows):**
-```powershell
-# Build host test
-.\build_test.ps1 host
+1. Wi-Fi/NVS initialization succeeds.
+2. The FPR node initializes and starts.
+3. Host and client discover each other.
+4. Approval/manual selection completes when configured.
+5. The protocol-v2 security handshake reaches ESTABLISHED.
+6. Application messages and optional echo traffic flow.
 
-# Build client test
-.\build_test.ps1 client
+## Test scenarios
 
-# Build extender test
-.\build_test.ps1 extender
+### Two-board host/client test
 
-# Return to normal build
-.\build_test.ps1 main
+- Flash one board as Host and one as Client.
+- Start the host first, then the client.
+- Verify discovery, connection, periodic client messages, and host echo if enabled.
 
-# Show help
-.\build_test.ps1 help
-```
+### Reconnection test
 
-**Bash (Linux/Mac):**
-```bash
-# Make script executable (first time only)
-chmod +x build_test.sh
+- Establish the two-board connection.
+- Power-cycle or move one board out of range.
+- Restore it and verify that timeout detection, rediscovery, handshake, and message flow recover.
+- See [RECONNECT_TEST_GUIDE.md](RECONNECT_TEST_GUIDE.md).
 
-# Build host test
-./build_test.sh host
+### Restart/reinitialization test
 
-# Build client test
-./build_test.sh client
+- Call the appropriate `fpr_*_test_stop()`, then start the same helper again.
+- Verify the static node is deinitialized and can be reinitialized without stale peers or sessions.
+- See [REINITIALIZATION_FIX.md](REINITIALIZATION_FIX.md).
 
-# Build extender test
-./build_test.sh extender
+### Fragmentation test
 
-# Return to normal build
-./build_test.sh main
-```
+- Flash one board as data-size host and one as data-size client.
+- Verify each payload size, including multi-fragment sizes, passes strict byte verification or echo verification.
+- See [DATA_SIZE_TEST_GUIDE.md](DATA_SIZE_TEST_GUIDE.md).
 
-The build scripts automatically:
-1. Configure `components/fpr/test/CMakeLists.txt`
-2. Build the selected test
-3. Display success message with flash instructions
+### Extender experiment
 
-### Method 2: Manual CMake Configuration
-
-Edit `components/fpr/test/CMakeLists.txt` and uncomment the desired test:
-
-```cmake
-# Select which test to build (uncomment ONE):
-set(TEST_SRCS
-    "test_fpr_host.c"      # Uncomment for Host test
-    # "test_fpr_client.c"    # Uncomment for Client test
-    # "test_fpr_extender.c"  # Uncomment for Extender test
-)
-```
-
-Then build normally:
-```bash
-idf.py build flash monitor
-```
-
-### Method 3: Replace main.cpp (Legacy)
-```bash
-# Backup original main
-cp main/main.cpp main/main.cpp.backup
-
-# Copy test file
-cp components/fpr/test/test_fpr_host.c main/main.cpp
-
-# Build
-idf.py build flash monitor
-
-# Restore original main
-cp main/main.cpp.backup main/main.cpp
-```
+- Flash one host, one extender, and one client.
+- Place the extender between the two endpoints.
+- Watch forwarding counters/log output. This is a diagnostic experiment, not a guaranteed mesh feature.
 
 ## Troubleshooting
 
-**No connection:**
-- Ensure both devices are powered and in range
-- Check WiFi is initialized properly
-- Verify `fpr_start()` is called on both
-- Check serial output for error messages
-
-**Messages not received:**
-- Verify callbacks are set correctly
-- Check message size < 45 bytes
-- Ensure devices are connected (check statistics)
-
-**Compilation errors:**
-- Verify FPR library is in `components/fpr/`
-- Check `CMakeLists.txt` includes FPR component
-- Ensure ESP-IDF environment is activated
-
-**Frequent disconnections:**
-- Check signal strength (RSSI)
-- Reduce distance between devices
-- Check for WiFi interference
-
-## Expected Performance
-
-- **Discovery Time**: 1-3 seconds
-- **Connection Time**: 1-5 seconds (auto mode)
-- **Message Latency**: <100ms (direct), <200ms (1 hop)
-- **Throughput**: ~10-50 messages/second (depends on size)
-- **Range**: 50-200m line-of-sight (varies by environment)
-
-## Logging Levels
-
-Adjust log verbosity in `sdkconfig`:
-```
-CONFIG_LOG_DEFAULT_LEVEL_INFO=y
-CONFIG_LOG_DEFAULT_LEVEL_DEBUG=y  # For verbose output
-```
-
-Or at runtime:
-```c
-esp_log_level_set("FPR_HOST_TEST", ESP_LOG_DEBUG);
-esp_log_level_set("FPR", ESP_LOG_DEBUG);
-```
-
-## Next Steps
-
-After verifying basic functionality:
-1. Test with custom message payloads
-2. Implement application-specific protocols
-3. Test multi-hop routing with 3+ devices
-4. Measure power consumption
-5. Test in different environments (indoor/outdoor)
-6. Stress test with many clients
-7. Test reconnection after range loss
+- **Compile cannot find test headers:** enable `CONFIG_FPR_TEST_MODE`; the test sources/include directory are conditional.
+- **Boards never discover each other:** use the same channel and current protocol revision. Protocol v2 rejects v0/v1 peers.
+- **Manual mode appears idle:** manual mode intentionally waits for host selection/approval. Use automatic mode for smoke tests.
+- **Connection drops immediately:** check serial logs for AEAD/replay rejects; mixed old/new firmware is not compatible.
+- **Restart fails:** confirm the test's stop function ran to completion before calling start again.

@@ -4,15 +4,13 @@
  * @file fpr_handle.h
  * @brief FPR Protocol Version Handler
  * 
- * This module handles protocol version negotiation and compatibility
- * checking for incoming packets. It routes packets to the appropriate
- * handler based on their version:
- * - Legacy handler for pre-versioning (v0) packets
- * - Current handler for v1.x packets
- * - Future handler for newer protocol versions
+ * This module handles protocol version compatibility checking for
+ * incoming packets. It accepts the current 2.x wire family directly,
+ * rejects v0/v1 as insecure legacy versions, and sends newer majors only
+ * to the explicit future-version rejection scaffold.
  * 
- * @version 1.0.0
- * @date December 2024
+ * @version 2.0.0
+ * @date December 2025
  */
 
 #include "fpr/fpr_lts.h"
@@ -26,10 +24,10 @@ extern "C" {
  * @brief Handle protocol version routing for received packets
  * 
  * Examines the version field in received packets and determines
- * which handler should process them:
- * - v0 (legacy): Routed to fpr_legacy_handle_protocol_v0()
- * - v1.x (current): Processed directly
- * - v2+ (future): Routed to fpr_new_handle_protocol_version()
+ * whether the packet may be processed:
+ * - v0/v1 (legacy): rejected before payload processing
+ * - v2.x (current major): processed directly
+ * - v3+ (future): routed to the explicit rejection scaffold
  * 
  * @param frame Transport receive frame (source/dest MAC, RSSI)
  * @param data Raw packet data

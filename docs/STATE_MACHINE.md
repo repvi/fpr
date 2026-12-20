@@ -42,7 +42,7 @@ REQUEST→PENDING then ESTABLISH→CONNECTED.
 | BLOCKED | — | — | — | DISCOVERED | — |
 
 - `ESTABLISH` reaches CONNECTED from both PENDING (normal approval
-  flow) and DISCOVERED (no-PWK / auto-approve immediate connect).
+  flow) and DISCOVERED (auto-approve immediate connect).
 - `BLOCK` is legal from every non-blocked state — blocking always wins.
 - `REJECT` fires from PENDING (`fpr_host_reject`); rejecting a
   non-PENDING peer goes through `_reset_peer_connection` directly —
@@ -60,7 +60,8 @@ REQUEST→PENDING then ESTABLISH→CONNECTED.
 
 Protocol v2 replaces the v1 plaintext key transport with ephemeral
 ECDH: the states track public-key exchange and key confirmation, and
-no key material ever crosses the wire. See `include/fpr/fpr_security.h`
+no secret/session key material ever crosses the wire (ephemeral public
+keys do). See `include/fpr/fpr_security.h`
 for the full key schedule and wire flow.
 
 States: `NONE`, `PUB_SENT`, `PUB_RECEIVED`, `CONFIRM_SENT`,
@@ -75,7 +76,8 @@ States: `NONE`, `PUB_SENT`, `PUB_RECEIVED`, `CONFIRM_SENT`,
 | CONFIRM_RECEIVED | — | — | — | ESTABLISHED | NONE | — |
 | ESTABLISHED | — | — | — | — | NONE | PUB_SENT |
 
-- `ESTABLISH` from NONE covers the no-security direct-connect path.
+- `ESTABLISH` from NONE is a direct-transition table edge; the normal v2
+  handshake instead reaches ESTABLISHED through PUB_SENT or CONFIRM_SENT.
 - PUB_SENT→ESTABLISH covers the host verifying the client's msg2
   (pub+confirm) and completing the handshake in one step.
 - `FAIL` reverts to the pre-send stage (send error); `REVERT` re-arms
@@ -94,11 +96,11 @@ States: `NONE`, `PUB_SENT`, `PUB_RECEIVED`, `CONFIRM_SENT`,
 
 ## Mode × capability matrix (`s_mode_ops` in fpr.c)
 
-| Mode | Broadcast peer | RX handler | Host keypair |
+| Mode | Broadcast peer | RX handler | Security keys |
 |---|---|---|---|
 | DEFAULT | — | (unchanged) | — |
-| CLIENT | yes ("client") | `_rx_client` | — |
-| HOST | yes ("host") | `_rx_host` | yes (ephemeral ECDH) |
+| CLIENT | yes ("client") | `_rx_client` | client ephemeral ECDH keypair per connection attempt |
+| HOST | yes ("host") | `_rx_host` | host ephemeral ECDH keypair per peer handshake |
 | BROADCAST | — | (unchanged) | — |
 | EXTENDER | yes ("extender") | `_rx_extender` | — |
 

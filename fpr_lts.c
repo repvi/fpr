@@ -3,18 +3,17 @@
  * @brief FPR Long-Term Support (LTS) implementation
  * 
  * This module provides version management and compatibility checking
- * for the FPR protocol. It ensures backward and forward compatibility
- * across different protocol versions.
+ * for the FPR protocol. It accepts the current 2.x family and rejects
+ * legacy or unknown-major versions unless explicit handlers are added.
  * 
- * @version 1.0.0
- * @date December 2024
- * 
- * LTS Policy:
- * - Version 1.0.0 is the first LTS release
- * - LTS versions receive security updates for 2+ years
- * - Breaking changes only in major version bumps
- * - Minor versions add features maintaining backward compatibility
- * - Patch versions are bug fixes only
+ * @version 2.0.0
+ * @date December 2025
+ *
+ * Current policy:
+ * - 2.x peers share the current major wire protocol
+ * - 0.x/1.x peers are rejected as insecure legacy versions
+ * - newer major versions are rejected until explicit handlers exist
+ * - extender/multi-hop support remains experimental
  */
 
 #include "fpr/fpr_lts.h"

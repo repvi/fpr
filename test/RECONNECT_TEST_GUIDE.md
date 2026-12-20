@@ -1,210 +1,85 @@
-# FPR Reconnect Feature - Test Guide
+# FPR reconnect and keepalive test guide
 
-## Overview
-The FPR library now includes **persistent reconnect/keepalive monitoring** that maintains connections indefinitely, even after discovery loops complete.
+FPR has persistent reconnect/keepalive maintenance separate from the bounded discovery loop. It is driven either by `fpr_poll()` or by the reconnect task APIs.
 
-## What's New
+## Current behavior
 
-### Core Changes
-1. **Persistent background tasks** for both host and client modes
-2. **Automatic keepalive** sends every 3 seconds to maintain connection
-3. **Timeout detection** - marks peer disconnected after 5 seconds of inactivity
-4. **Auto-reconnection** - client automatically rediscovers and reconnects to host
+- Clients send periodic keepalive/device-info frames while connected.
+- Clients detect a silent host and return that peer to a reconnectable state.
+- Clients can rediscover and rehandshake when the host advertises again.
+- Hosts track peer freshness and drop/reset stale client state.
+- A completed protocol-v2 handshake is required again before protected unicast application traffic resumes.
 
-### Configuration
-```c
-// Timing constants (in fpr.c)
-#define FPR_RECONNECT_TIMEOUT_MS 5000      // Disconnect after 5s of no traffic
-#define FPR_KEEPALIVE_INTERVAL_MS 3000     // Send keepalive every 3s
-```
+The timing is configurable in Kconfig:
 
-### New API Functions
-```c
-// Start persistent reconnect monitoring (call after discovery loop)
-esp_err_t fpr_start_reconnect_task(void);
+- `CONFIG_FPR_KEEPALIVE_INTERVAL_MS` — default 5000 ms
+- `CONFIG_FPR_RECONNECT_TIMEOUT_MS` — default 15000 ms
 
-// Stop reconnect monitoring
-esp_err_t fpr_stop_reconnect_task(void);
+Do not rely on the older hard-coded 3 s/5 s values; they are not the current defaults.
 
-// Check if reconnect task is running
-bool fpr_reconnect_task_running(void);
-```
+## API shape
 
-## Test Files Updated
-
-### `test_fpr_client.c`
-- Registers data receive callback
-- Starts 20s discovery loop
-- **After loop completes**: starts reconnect task
-- Sends periodic test messages to host
-- Will automatically reconnect if host comes back after disconnect
-
-### `test_fpr_host.c`
-- Registers data receive callback  
-- Starts 20s broadcast loop
-- **After loop completes**: starts reconnect task
-- Sends periodic test messages to all connected clients
-- Automatically detects stale clients and marks them disconnected
-
-## How to Test
-
-### Build and Flash
-```powershell
-# Clean build
-idf.py fullclean
-idf.py build
-
-# Flash to two devices
-idf.py -p COM3 flash monitor  # Host device
-idf.py -p COM4 flash monitor  # Client device
-```
-
-### Test Scenario 1: Normal Connection
-1. Start **host** device first
-2. Start **client** device
-3. **Expected behavior**:
-   - Client discovers host within 20s
-   - Connection established automatically
-   - After loops finish, reconnect task starts
-   - Keepalive messages sent every 3s
-   - Periodic test messages exchanged
-
-**Serial logs to watch for**:
-```
-[FPR_CLIENT_TEST] [LOOP] Discovery loop completed
-[FPR_CLIENT_TEST] [RECONNECT] Starting persistent reconnect task...
-[FPR_CLIENT_TEST] [RECONNECT] Reconnect task started - connections will be maintained indefinitely
-[fpr] Reconnect task started for client mode
-```
-
-### Test Scenario 2: Reconnection After Disconnect
-1. Establish connection (scenario 1)
-2. **Power-cycle the host** or disable its WiFi
-3. **Expected behavior**:
-   - Client detects host timeout after ~5s
-   - Client logs: `Host timed out (age XXXX ms) - marking disconnected for reconnect`
-   - Client continues running
-4. **Power host back on**
-5. **Expected behavior**:
-   - Host starts broadcasting again
-   - Client rediscovers host automatically
-   - Connection re-established
-   - Messages resume
-
-**Serial logs to watch for (client)**:
-```
-[fpr] Host timed out (age 5234 ms) - marking disconnected for reconnect
-[FPR_CLIENT_TEST] [DISCOVERY] Host found #1: FPR-Host-Test (...)
-[fpr] Connection established with FPR-Host-Test, key: 0xXXXXXXXX
-```
-
-### Test Scenario 3: Reconnection After Client Disconnect
-1. Establish connection (scenario 1)
-2. **Power-cycle the client** or disable its WiFi
-3. **Expected behavior**:
-   - Host detects client timeout after ~5s
-   - Host logs: `Client XX:XX:XX:XX:XX:XX timed out (age XXXX ms) - disconnecting`
-   - Host continues monitoring for new connections
-4. **Power client back on**
-5. **Expected behavior**:
-   - Client starts discovery loop
-   - Client finds host and connects
-   - Host accepts reconnection
-   - Messages resume
-
-**Serial logs to watch for (host)**:
-```
-[fpr] Client XX:XX:XX:XX:XX:XX timed out (age 5123 ms) - disconnecting
-[fpr] Processing connection request from FPR-Client-Test, key: 0x00000000, visibility: 0
-[fpr] Peer connected: FPR-Client-Test (XX:XX:XX:XX:XX:XX)
-```
-
-### Test Scenario 4: Long-term Stability
-1. Establish connection (scenario 1)
-2. Let both devices run for **1+ hours**
-3. **Expected behavior**:
-   - Connection remains stable
-   - Keepalive messages sent continuously every 3s
-   - No unexpected disconnections
-   - Statistics tasks show ongoing message exchange
-
-**Monitor statistics output** (every 10s):
-```
-========== STATISTICS ==========
-Connected: YES
-Host: FPR-Host-Test (XX:XX:XX:XX:XX:XX)
-Messages sent: 120
-Messages received: 120
-================================
-```
-
-## Debugging Tips
-
-### If reconnection doesn't work:
-1. **Check logs for reconnect task start**:
-   ```
-   [fpr] Reconnect task started for client mode
-   ```
-   If not present, ensure `fpr_start_reconnect_task()` is called after loop.
-
-2. **Check keepalive interval**:
-   - Should see periodic sends (not logged by default for keepalives)
-   - Can add debug logs in `_fpr_client_reconnect_task` / `_fpr_host_reconnect_task`
-
-3. **Verify timeout detection**:
-   - After disconnect, should see timeout message within 5-8s
-   - If not, check `FPR_RECONNECT_TIMEOUT_MS` value
-
-4. **Check discovery after timeout**:
-   - Client should continue processing broadcasts even after marking host disconnected
-   - Host should continue accepting unicast connection requests
-
-### Common Issues
-
-**Client doesn't reconnect**:
-- Ensure client discovery callback (`_handle_client_discovery`) processes broadcasts even when peer already exists but is disconnected
-- Check that `existing->state` is set back to `FPR_PEER_STATE_DISCOVERED` on timeout
-
-**Host doesn't accept reconnection**:
-- Verify host receive handler accepts unicast from previously connected peers
-- Check that peer isn't marked as `BLOCKED` after first disconnect
-
-**Keepalive floods logs**:
-- Keepalive sends use `ESP_LOGD` (debug level) by default
-- Set log level: `esp_log_level_set("fpr", ESP_LOG_INFO);` to reduce noise
-
-## Performance Notes
-
-- **CPU overhead**: Minimal (~1% per device)
-- **Network overhead**: ~40 bytes every 3s per peer
-- **Memory**: +3KB stack per reconnect task
-- **Power**: Slightly higher due to periodic sends (negligible for mains-powered devices)
-
-## Configuration Tuning
-
-Adjust timing in `fpr.c` for your use case:
+The reconnect task APIs are node- and slot-based:
 
 ```c
-// More aggressive (faster detection, more network traffic)
-#define FPR_RECONNECT_TIMEOUT_MS 3000
-#define FPR_KEEPALIVE_INTERVAL_MS 2000
-
-// More relaxed (slower detection, less network traffic)
-#define FPR_RECONNECT_TIMEOUT_MS 10000
-#define FPR_KEEPALIVE_INTERVAL_MS 5000
+esp_err_t fpr_start_reconnect_task(fpr_node_t *node,
+                                   const fpr_task_slot_t *slot);
+esp_err_t fpr_stop_reconnect_task(fpr_node_t *node);
+esp_err_t fpr_reconnect_task_running(fpr_node_t *node, bool *out);
 ```
 
-Remember: `KEEPALIVE_INTERVAL` should be **less than** `RECONNECT_TIMEOUT` by at least 1-2 seconds to ensure keepalives arrive before timeout.
+The non-task forms arm the same work for a caller scheduler:
 
-## Next Steps
+```c
+fpr_start_reconnect(node);
+fpr_poll(node, now_ms, &next_due_ms);
+fpr_stop_reconnect(node);
+```
 
-After confirming basic reconnection works:
-1. Test with multiple clients (5-10) connecting to one host
-2. Test rapid connect/disconnect cycles
-3. Test reconnection while actively exchanging data
-4. Test reconnection with poor signal (RSSI < -70 dBm)
-5. Add reconnection event callbacks if needed for your application
+The board-test helpers use static task slots. Their discovery loop is bounded (20 s in the host/client helpers); after it exits, they start the reconnect task so connection maintenance continues indefinitely.
 
----
+## Scenario 1: normal connection
 
-**Last Updated**: November 23, 2025
+1. Flash one board as Host and one as Client.
+2. Start the host first, then the client.
+3. Confirm discovery, approval if manual mode is enabled, security handshake, and application messages.
+4. Let the bounded discovery loop finish.
+5. Confirm the reconnect task starts and messages/keepalives continue.
+
+Useful evidence in logs:
+
+- host/client discovery lines
+- connection established / handshake completion
+- `[RECONNECT]` task-start lines from the test helper
+- continuing periodic message or statistics output
+
+Exact log strings are diagnostic output, not a golden contract.
+
+## Scenario 2: host power-cycle
+
+1. Establish a host/client connection.
+2. Power-cycle the host or move it out of range.
+3. After the configured timeout, the client should mark the host session stale/disconnected.
+4. Restore the host.
+5. The client should rediscover it, repeat approval/selection policy, complete a fresh protocol-v2 handshake, and resume application messages.
+
+Confirm that the session is fresh rather than silently reused: reconnects must not reinstall the old ephemeral keys or reset replay protection incorrectly.
+
+## Scenario 3: client power-cycle
+
+1. Establish a connection.
+2. Power-cycle the client.
+3. The host should eventually age out/reset the stale client state.
+4. When the client returns and reconnects, the host should admit it according to the configured policy and complete a fresh handshake.
+5. Verify messages resume once, without duplicate connected peers or alternating split sessions.
+
+## Scenario 4: RF loss without power-cycle
+
+Instead of power-cycling, separate the boards or shield one radio. Restore proximity. This exercises timeout/rediscovery without losing application task state and is useful for distinguishing transport loss from reboot behavior.
+
+## Common failures
+
+- **No reconnect task start:** the bounded loop may still be running, or the helper was built without auto-start/background tasks.
+- **Timeout never fires:** periodic work is not being driven. Check that the reconnect task exists or that your scheduler calls `fpr_poll()`.
+- **Reconnect loops forever:** mixed protocol versions, mismatched channels, or a manual-mode policy with no approval/selection path can all prevent a new session.
+- **Messages resume before handshake completion:** treat this as a bug. Protocol v2 requires a fresh established session before protected unicast application data is accepted.

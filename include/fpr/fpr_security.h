@@ -7,8 +7,8 @@
  * Protocol v2 handshake (replaces the v1 plaintext-key transport):
  *
  * 1. Host generates a fresh ephemeral P-256 keypair for every handshake,
-   per peer — never reused across sessions, so a replayed client
-   handshake cannot re-derive a past session's keys.
+ *    per peer — never reused across sessions, so a replayed client
+ *    handshake cannot re-derive a past session's keys.
  * 2. Host sends its compressed public key to the client (msg1: pub).
  * 3. Client generates its own ephemeral keypair, computes the ECDH
  *    shared secret, derives the session keys, and replies with its
@@ -27,10 +27,11 @@
  *   confirm_cli   = H(master | "confirm-cli")
  *
  * Security properties:
- * - No key material ever crosses the wire: only public keys and
- *   confirmation hashes are transmitted.
- * - Passive sniffing yields nothing; injecting/forging data frames is
- *   rejected by the AEAD tag; replays are rejected by the nonce window.
+ * - No secret/session key material ever crosses the wire: only public
+ *   keys and confirmation hashes are transmitted.
+ * - Passive sniffing cannot recover the secret key or protected unicast
+ *   payloads (control frames remain plaintext); injecting/forging data
+ *   frames is rejected by the AEAD tag; replays are rejected by the nonce window.
  * - Data-frame confidentiality and integrity are end-to-end per peer.
  *
  * Documented limitation: the exchange is NOT authenticated — an active

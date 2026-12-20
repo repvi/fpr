@@ -4,8 +4,9 @@
  *
  * Replaces the v1 plaintext PWK/LWK transport. The message sequence is
  * unchanged (three flights), but the payloads are now public keys and
- * key-confirmation hashes — no key material ever crosses the wire, and
- * the derived session keys actually drive AES-GCM on data frames.
+ * key-confirmation hashes — no secret/session key material ever crosses
+ * the wire, and the derived session keys actually drive AES-GCM on data
+ * frames.
  *
  * Flow:
  *   msg1  host → client : pub_host

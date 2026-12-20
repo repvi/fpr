@@ -1,174 +1,79 @@
-# FPR Reinitialization Fix
+# FPR reinitialization regression note
 
-## Problem Description
+This note records the reinitialization bug that the firmware test helpers now guard against. The examples below use the current explicit-node API.
 
-When calling `fpr_host_test_stop()` or `fpr_client_test_stop()` followed by `fpr_host_test_start()` or `fpr_client_test_start()`, devices would fail to reconnect to each other. This was caused by:
+## Original failure mode
 
-1. **Incomplete cleanup**: The test stop functions only deleted test tasks but didn't call `fpr_deinit()`
-2. **Stale peer data**: Old peer entries remained in the hashmap from the previous initialization
-3. **No init state check**: `fpr_init_at()` didn't check if already initialized, allowing double-initialization
+Stopping and restarting a test used to leave stale peer/session state behind. A restarted client could believe it was still connected, a host could keep stale peer entries, security state could resume in the wrong stage, and the ESP-NOW peer table could disagree with the protocol peer table.
 
-## Root Cause
+The underlying causes were incomplete teardown and reinitializing a node that had never returned to `FPR_STATE_UNINITIALIZED`.
 
-When you reinitialize without proper cleanup:
-- Old peer entries with `is_connected=true` remain in the hashmap
-- The client thinks it's already connected and ignores new host broadcasts
-- The host has stale peer entries that conflict with new connections
-- Security state machine starts in the wrong state
-- ESP-NOW peer list becomes inconsistent with internal state
+## Current lifecycle
 
-## Fixes Applied
-
-### 1. Added `fpr_deinit()` to test stop functions
-
-**File: `test_fpr_client.c`**
-```c
-void fpr_client_test_stop(void)
-{
-    // ... delete test tasks ...
-    
-    // Properly deinitialize FPR network to clean up all state
-    fpr_deinit();
-    
-    ESP_LOGI(TAG, "FPR Client Test stopped");
-}
-```
-
-**File: `test_fpr_host.c`**
-```c
-void fpr_host_test_stop(void)
-{
-    // ... delete test tasks ...
-    
-    // Properly deinitialize FPR network to clean up all state
-    fpr_deinit();
-    
-    ESP_LOGI(TAG, "FPR Host Test stopped");
-}
-```
-
-### 2. Added initialization state check
-
-**File: `fpr.c`**
-```c
-esp_err_t fpr_init_at(const char *name, const fpr_init_config_t *config)
-{
-    // ... parameter checks ...
-    
-    // Check if already initialized
-    if (s_node.state != FPR_STATE_UNINITIALIZED) {
-        ESP_LOGE(TAG, "FPR network already initialized. Call fpr_deinit() first.");
-        return ESP_ERR_INVALID_STATE;
-    }
-    
-    // ... continue initialization ...
-}
-```
-
-## What `fpr_deinit()` Does
-
-The deinit function performs complete cleanup:
-1. Deletes reconnect task if running
-2. Calls `_reset_all_peers()` - removes all peer entries and ESP-NOW peers
-3. Frees the hashmap structure
-4. Sets state to `FPR_STATE_UNINITIALIZED`
-5. Zeros out entire `s_node` structure with `memset()`
-6. Calls `esp_now_deinit()` to clean up ESP-NOW layer
-
-## How to Test Reinitialization
-
-### Test Sequence
+The board-test helpers keep static node storage:
 
 ```c
-// Initial run
-fpr_host_test_start(NULL);   // Start host
-// ... wait for connection ...
-fpr_host_test_stop();         // Stop and FULLY deinitialize
-
-fpr_host_test_start(NULL);   // Reinitialize host
-// Host should successfully reconnect with client
+static fpr_node_t s_node;
 ```
 
-### Manual Test Procedure
+Start initializes that storage and opens the transport:
 
-1. **Flash host and client devices**
-2. **Start both** - verify they connect successfully
-3. **Stop client test** - call `fpr_client_test_stop()`
-4. **Restart client test** - call `fpr_client_test_start()`
-5. **Verify reconnection** - should reconnect within 5-20 seconds
-6. **Stop host test** - call `fpr_host_test_stop()`
-7. **Restart host test** - call `fpr_host_test_start()`
-8. **Verify reconnection** - should reconnect within 5-20 seconds
-
-### Expected Behavior After Fix
-
-**Client logs after restart:**
-```
-[fpr] FPR network already initialized. Call fpr_deinit() first.  // If you forget to call stop
-[FPR_CLIENT_TEST] FPR Client Test stopped
-[fpr] FPR Network initialized: FPR-Client-Test (...)
-[FPR_CLIENT_TEST] FPR Client is now RUNNING
-[FPR_CLIENT_TEST] [DISCOVERY] Host found #1: FPR-Host-Test (...)
-[fpr] Connection established with FPR-Host-Test
-```
-
-**Host logs after restart:**
-```
-[FPR_HOST_TEST] FPR Host Test stopped
-[fpr] FPR Network initialized: FPR-Host-Test (...)
-[FPR_HOST_TEST] FPR Host is now RUNNING
-[fpr] Processing connection request from FPR-Client-Test
-[fpr] Peer connected: FPR-Client-Test (...)
-```
-
-## Related Issues
-
-This fix also resolves:
-- Memory leaks from unreleased peer allocations
-- ESP-NOW peer table inconsistencies
-- Security state machine confusion after restart
-- "Already connected" errors when reconnecting to same peer
-
-## API Usage Guidelines
-
-When using FPR in your application:
-
-### ✅ CORRECT - Stop before reinitializing
 ```c
-fpr_deinit();           // Clean up everything
-fpr_init_at("MyDevice");   // Reinitialize
-fpr_start();            // Start fresh
+fpr_init_at(&s_node, "FPR-Host-Test", &FPR_INIT_CFG);
+/* configure role */
+fpr_start(&s_node);
+fpr_set_mode(&s_node, FPR_MODE_HOST);   /* or CLIENT/EXTENDER */
 ```
 
-### ❌ WRONG - Don't double-initialize
+Stop tears down helper tasks, node tasks, protocol activity, callbacks, peers, queues, security state, and the transport:
+
 ```c
-fpr_init_at("MyDevice");
-// ... use network ...
-fpr_init_at("MyDevice");   // ERROR: Already initialized!
+fpr_host_test_stop();   /* host half */
+fpr_client_test_stop(); /* client half */
 ```
 
-### ✅ CORRECT - Use test stop functions
+Those stop functions end in:
+
 ```c
-fpr_client_test_start(NULL);
-// ... test runs ...
-fpr_client_test_stop();         // Now calls fpr_deinit() internally
-fpr_client_test_start(NULL);    // Safe to restart
+fpr_deinit(&s_node);
 ```
 
-## Testing Checklist
+`fpr_init_at()` rejects reuse while the node state is not `UNINITIALIZED`, so a missed stop/deinit fails loudly instead of layering a new session over stale state.
 
-- [x] `fpr_deinit()` added to `fpr_client_test_stop()`
-- [x] `fpr_deinit()` added to `fpr_host_test_stop()`
-- [x] State check added to `fpr_init_at()`
-- [ ] Test client stop → restart → reconnect
-- [ ] Test host stop → restart → reconnect
-- [ ] Test both stop → restart → reconnect
-- [ ] Verify no memory leaks after multiple reinit cycles
-- [ ] Verify proper error message when double-initializing
+## What teardown must cover
 
-## Notes
+A correct restart clears or quiesces all of these:
 
-- The RECONNECT_TEST_GUIDE.md describes **power-cycle** scenarios (physical restart)
-- This fix addresses **software reinitialization** (stop/start in same process)
-- Both scenarios should now work reliably
-- Reinitialization is now safe to call in a loop for stress testing
+- helper-created test tasks
+- fpr loop/reconnect tasks using the node
+- armed periodic work
+- peer entries and their queues
+- fragment-reassembly state
+- protocol-v2 keys, handshake state, counters, and replay windows
+- transport RX/TX callbacks and ESP-NOW peer registrations
+- hashmap contents before the node storage is reused
+
+## Manual regression procedure
+
+1. Flash one board as Host and one as Client.
+2. Verify discovery, protocol-v2 handshake, and data flow.
+3. Stop the client helper with `fpr_client_test_stop()`.
+4. Start it again with `fpr_client_test_start()`.
+5. Verify a fresh handshake and resumed data flow.
+6. Repeat the same stop/start cycle on the host with `fpr_host_test_stop()` / `fpr_host_test_start()`.
+7. Confirm neither side logs "already initialized", keeps duplicate connected peers, or accepts application data before a fresh handshake.
+
+## Embedding the rule
+
+When using the library directly, pair lifecycle calls correctly:
+
+```c
+fpr_init_at(&node, "Device", &init_cfg);
+/* configure, start, run */
+fpr_stop_loop_task(&node);
+fpr_stop_reconnect_task(&node);
+fpr_stop(&node);
+fpr_deinit(&node);
+```
+
+For heap nodes created with `fpr_create()`, use `fpr_destroy()` after the node and its tasks have been stopped. Do not call `fpr_destroy()` on static storage initialized with `fpr_init_at()`.

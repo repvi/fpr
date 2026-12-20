@@ -73,7 +73,7 @@ typedef int fpr_package_id_t;
  * This ID is used internally for:
  * - Device discovery broadcasts
  * - Connection requests
- * - Security handshake (PWK/LWK exchange)
+ * - Security handshake (ephemeral ECDH + key confirmation)
  * - Reconnection requests
  * 
  * Application data should use any other ID (0 or positive values recommended).
@@ -108,7 +108,7 @@ typedef enum fpr_peer_state_t {
  * @brief Callback for connection requests (host mode).
  * @param peer_mac MAC address of requesting peer.
  * @param peer_name Name of requesting peer.
- * @param peer_key Connection key from peer.
+ * @param peer_key Legacy connection-key placeholder (currently zero; not cryptographic authentication).
  * @return true to accept connection, false to reject.
  */
 typedef bool(*fpr_connection_request_cb_t)(const uint8_t *peer_mac, const char *peer_name, uint32_t peer_key);

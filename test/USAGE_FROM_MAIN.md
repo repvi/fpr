@@ -1,216 +1,138 @@
-# Using FPR Tests from main.cpp
+# Calling FPR test helpers from `app_main`
 
-The FPR test libraries are now callable from your `main.cpp` file. Include the appropriate header and call the test start function.
+The firmware test helpers can be started directly from an application when `CONFIG_FPR_TEST_MODE` is enabled. Include `fpr/fpr.h` for the library API and the relevant test header for the helper.
 
-## Example: Host Test
+The helpers run their own test tasks. Your `app_main()` may return after a successful start, or continue with unrelated application work.
 
-```cpp
-#include "fpr.h"
+## Host helper
+
+```c
+#include "fpr/fpr.h"
 #include "test_fpr_host.h"
 
-extern "C" void app_main(void)
+void app_main(void)
 {
-    // Configure host test
     fpr_host_test_config_t config = {
-        .auto_mode = true,      // Auto-approve connections
-        .max_peers = 5,         // Max 5 peers
-        .echo_enabled = true    // Echo data back
+        .auto_mode = true,
+        .max_peers = 5,
+        .echo_enabled = true,
+        .use_latest_only_mode = false,
     };
-    
-    // Start the test
+
     esp_err_t err = fpr_host_test_start(&config);
     if (err != ESP_OK) {
-        printf("Host test failed to start: %s\n", esp_err_to_name(err));
-        return;
-    }
-    
-    // Test runs in background tasks
-    // You can add your own code here
-    
-    // Optional: Get statistics
-    while (1) {
-        vTaskDelay(pdMS_TO_TICKS(30000));
-        
-        uint32_t disc, conn, msgs, bytes;
-        fpr_host_test_get_stats(&disc, &conn, &msgs, &bytes);
-        printf("Host stats - Discovered: %lu, Connected: %lu, Messages: %lu\n",
-               disc, conn, msgs);
+        ESP_LOGE("app", "host test failed: %s", esp_err_to_name(err));
     }
 }
 ```
 
-## Example: Client Test
+Query statistics from another task if needed:
 
-```cpp
-#include "fpr.h"
+```c
+uint32_t discovered, connected, messages, bytes;
+fpr_host_test_get_stats(&discovered, &connected, &messages, &bytes);
+```
+
+Stop and fully deinitialize the static test node with:
+
+```c
+fpr_host_test_stop();
+```
+
+## Client helper
+
+```c
+#include "fpr/fpr.h"
 #include "test_fpr_client.h"
 
-extern "C" void app_main(void)
+void app_main(void)
 {
-    // Configure client test
     fpr_client_test_config_t config = {
-        .auto_mode = true,               // Auto-connect to first host
-        .scan_duration_ms = 5000,        // Scan for 5 seconds (manual mode)
-        .message_interval_ms = 5000      // Send message every 5 seconds
+        .auto_mode = true,
+        .scan_duration_ms = 5000,
+        .message_interval_ms = 5000,
+        .use_latest_only_mode = false,
     };
-    
-    // Start the test
+
     esp_err_t err = fpr_client_test_start(&config);
     if (err != ESP_OK) {
-        printf("Client test failed to start: %s\n", esp_err_to_name(err));
-        return;
-    }
-    
-    // Test runs in background tasks
-    // You can add your own code here
-    
-    // Optional: Monitor connection
-    while (1) {
-        vTaskDelay(pdMS_TO_TICKS(10000));
-        
-        if (fpr_client_test_is_connected()) {
-            printf("Client is connected!\n");
-        } else {
-            printf("Client is not connected.\n");
-        }
+        ESP_LOGE("app", "client test failed: %s", esp_err_to_name(err));
     }
 }
 ```
 
-## Example: Extender Test
+Connection helpers:
 
-```cpp
-#include "fpr.h"
+```c
+if (fpr_client_test_is_connected()) {
+    // connected to a host
+}
+
+bool connected;
+uint32_t hosts_found, messages_sent, messages_received;
+fpr_client_test_get_stats(&connected, &hosts_found,
+                          &messages_sent, &messages_received);
+```
+
+Stop with:
+
+```c
+fpr_client_test_stop();
+```
+
+## Extender helper
+
+Extender mode is experimental:
+
+```c
+#include "fpr/fpr.h"
 #include "test_fpr_extender.h"
 
-extern "C" void app_main(void)
+void app_main(void)
 {
-    // Start extender test (no configuration needed)
     esp_err_t err = fpr_extender_test_start();
     if (err != ESP_OK) {
-        printf("Extender test failed to start: %s\n", esp_err_to_name(err));
-        return;
-    }
-    
-    printf("Extender running - relaying messages\n");
-    
-    // Test runs in background tasks
-    // You can add your own code here
-    
-    // Optional: Get relay statistics
-    while (1) {
-        vTaskDelay(pdMS_TO_TICKS(20000));
-        
-        uint32_t msgs, bytes;
-        fpr_extender_test_get_stats(&msgs, &bytes);
-        printf("Relayed %lu messages, %lu bytes total\n", msgs, bytes);
+        ESP_LOGE("app", "extender test failed: %s", esp_err_to_name(err));
     }
 }
 ```
 
-## Example: Running Multiple Tests (Advanced)
+Stop with:
 
-You can also run different tests based on a button press or configuration:
-
-```cpp
-#include "fpr.h"
-#include "test_fpr_host.h"
-#include "test_fpr_client.h"
-#include "test_fpr_extender.h"
-
-typedef enum {
-    MODE_HOST,
-    MODE_CLIENT,
-    MODE_EXTENDER
-} test_mode_t;
-
-extern "C" void app_main(void)
-{
-    // Determine mode (e.g., from GPIO, NVS, or compile-time define)
-    test_mode_t mode = MODE_HOST;  // Change as needed
-    
-    switch (mode) {
-        case MODE_HOST: {
-            fpr_host_test_config_t config = {
-                .auto_mode = true,
-                .max_peers = 10,
-                .echo_enabled = true
-            };
-            fpr_host_test_start(&config);
-            printf("Running as HOST\n");
-            break;
-        }
-        
-        case MODE_CLIENT: {
-            fpr_client_test_config_t config = {
-                .auto_mode = true,
-                .scan_duration_ms = 5000,
-                .message_interval_ms = 3000
-            };
-            fpr_client_test_start(&config);
-            printf("Running as CLIENT\n");
-            break;
-        }
-        
-        case MODE_EXTENDER: {
-            fpr_extender_test_start();
-            printf("Running as EXTENDER\n");
-            break;
-        }
-    }
-    
-    // Your application code continues here
-    while (1) {
-        vTaskDelay(pdMS_TO_TICKS(60000));
-        printf("Application running...\n");
-    }
-}
-```
-
-## Stopping Tests
-
-If you need to stop a test (e.g., to switch modes):
-
-```cpp
-// Stop host test
-fpr_host_test_stop();
-
-// Stop client test
-fpr_client_test_stop();
-
-// Stop extender test
+```c
 fpr_extender_test_stop();
 ```
 
-## Build Instructions
+## Data-size helper
 
-1. Edit your `main/main.cpp` with one of the examples above
-2. Build normally:
-   ```bash
-   idf.py build
-   ```
-3. Flash and monitor:
-   ```bash
-   idf.py flash monitor
-   ```
+Run the host half on one board and the client half on another:
 
-## Notes
+```c
+#include "fpr/fpr.h"
+#include "test_fpr_data_sizes.h"
 
-- All test functions are non-blocking and run in background FreeRTOS tasks
-- You can call these functions alongside your own application code
-- The test library automatically initializes WiFi, NVS, and FPR
-- Multiple tests should not be run simultaneously (they will conflict)
-- Each test creates its own FreeRTOS tasks for statistics, monitoring, etc.
-- Configuration is optional - passing NULL uses default values
+void app_main(void)
+{
+    fpr_data_size_test_config_t config = {
+        .auto_mode = true,
+        .test_interval_ms = 2000,
+        .echo_mode = true,
+    };
 
-## Header Files
-
-Include these headers in your main.cpp:
-
-```cpp
-#include "test_fpr_host.h"      // For host test functions
-#include "test_fpr_client.h"    // For client test functions
-#include "test_fpr_extender.h"  // For extender test functions
+    /* Choose one: */
+    fpr_data_size_test_host_start(&config);
+    /* fpr_data_size_test_client_start(&config); */
+}
 ```
 
-All headers are located in: `components/fpr/test/`
+Statistics and stop:
+
+```c
+uint32_t passed, failed, bytes_sent, bytes_received;
+fpr_data_size_test_get_stats(&passed, &failed, &bytes_sent, &bytes_received);
+fpr_data_size_test_stop();
+```
+
+## Restart rule
+
+Always call the matching stop function before starting a helper again. The host and client stop functions stop helper tasks and call `fpr_deinit(&s_node)`, so their static node storage can be reinitialized without stale peers, security state, queues, or transport callbacks. The data-size helper's stop currently stops the node but does not deinitialize it; treat that helper as single-use per boot unless its lifecycle is fixed first.
